@@ -1,6 +1,6 @@
 # WiFi Hunter — Complete Documentation
 
-Describes version **1.7.0**. For a shorter overview see `README.md`.
+Describes version **1.8.0**. For a shorter overview see `README.md`.
 
 ## Contents
 
@@ -195,6 +195,13 @@ stronger.
 | -68 to -80 | Weak | Orange |
 | below -80 | Barely there | Red |
 
+**Beeping.** With the **Beep** switch (top right) on and a buzzer fitted,
+the buzzer works like a metal detector: beeps speed up as the signal gets
+stronger (full rate at -35 dBm, slowest at -90) and tick every 2 seconds if
+the target hasn't been heard for 3 seconds. It follows each new beacon, not
+the screen refresh. The switch setting is remembered; leaving the screen
+stops the sound. Choose the tone in the Buzzer app.
+
 To hunt a signal with a directional antenna, turn and walk slowly and
 follow the rising number. Reflections cause jumps, so trust the trend.
 
@@ -221,6 +228,9 @@ Scans Bluetooth Low Energy only while the app is open.
   transmit power, services, first heard.
 - **Track:** a hot/cold screen with a smoothed reading and a word: Very
   close (-55 or better), Close (-67), Nearby (-80), Far.
+
+The tracking screen has the same **Beep** switch (scaled -100 to -40 dBm;
+slow tick after 5 seconds unheard).
 
 Tracker tags flagged: Apple Find My accessories (including AirTags), Tile,
 Samsung SmartTag. Identification is a best effort from what the device
@@ -264,6 +274,7 @@ produce an error. Needs an internet connection.
 | Control | Effect |
 |---|---|
 | Pin card | Choose which GPIO the I/O wire is on |
+| Tracking Sound | Turn tracking beeps on or off and pick their tone: Rising pitch (higher as you get closer) or a fixed 800 / 1500 / 2000 / 2700 / 3500 Hz. Tapping a tone plays a sample |
 | Trigger: Low / High | Which pin level makes the module sound |
 | Type: Passive / Active | Passive can change pitch; active has one fixed tone |
 | Single Beep, Slow, Medium, Fast | Beep patterns |
@@ -272,8 +283,6 @@ produce an error. Needs an internet connection.
 | Tone Shift | Sweeps up and down; if pitch changes, the buzzer is passive |
 | Wiring Check | Holds the pin low then high and reads it back |
 | Stop | Silences it; leaving the app does too |
-
-The buzzer is not yet connected to the tracking screens.
 
 **Hardware PWM (clean tone).** Software-generated tones can sound warbly. To
 use the Pi's PWM hardware, put the I/O wire on physical pin 12, 32, 33 or
@@ -319,6 +328,8 @@ by hand take effect after a restart; edits made in the app apply at once.
 | `buzzer_pin` | Buzzer (GPIO number) | `18` |
 | `buzzer_active_low` | Buzzer > Trigger | `true` |
 | `buzzer_passive` | Buzzer > Type | `true` |
+| `track_beep` | Beep switch on tracking screens, or Buzzer > Tracking Sound | `true` |
+| `track_tone` | Buzzer > Tracking Sound | `"rising"` |
 
 ### 5.3 `config.py` — defaults and tuning
 
@@ -463,7 +474,6 @@ doesn't end up with local changes.
 - The onboard `wlan0` generally can't do monitor mode.
 - Wi-Fi passwords are briefly visible in the process list while connecting.
 - Radar is disabled.
-- Buzzer feedback while tracking is not built yet.
 - Ideas not implemented: deauthentication-attack detection, packet capture
   export, watch-list alerts, location stamps with GPS.
 

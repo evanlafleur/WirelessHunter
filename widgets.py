@@ -414,6 +414,16 @@ def draw_segmented(surface, rect, labels, selected, pressed=None):
         text(surface, label, font(theme.FOOTNOTE + 1, "semibold" if i == selected else "medium"),
              LABEL if i == selected else LABEL2, seg.center, "center")
 
+def sound_hit_rect():
+    return switch_rect().inflate(130, 30)
+
+def draw_sound_switch(surface, on, error=""):
+    """"Beep" switch in the top-right of a tracking screen's nav bar."""
+    text(surface, "Beep", font(theme.FOOTNOTE + 1, "medium"), LABEL2, (switch_rect().x - 10, NAV_H // 2), "midright")
+    draw_switch(surface, switch_rect(), on)
+    if on and error:
+        text(surface, "buzzer unavailable", font(theme.CAPTION), ORANGE, (W - MARGIN, NAV_H + 6), "topright")
+
 # ----------------------------------------------------------- alert + HUD
 
 ALERT_W = 340

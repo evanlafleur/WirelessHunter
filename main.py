@@ -249,6 +249,7 @@ def main():
 
             wifi_ui.status_text = tracker.status
             wifi_ui.scan_iface = tracker.iface
+            wifi_ui.live_signal = tracker.live
 
             if current_app == "home":
                 launcher.draw()

@@ -32,6 +32,19 @@ LOW, HIGH = "low", "high"      # raw pin levels, whatever the trigger setting
 PINS = {4: 7, 17: 11, 18: 12, 27: 13, 22: 15, 23: 16, 24: 18, 25: 22, 5: 29,
         6: 31, 12: 32, 13: 33, 19: 35, 16: 36, 26: 37, 20: 38, 21: 40}
 
+# Metal-detector beeping on the tracking screens: (saved key, label, description)
+TRACK_TONES = [("rising", "Rising pitch", "higher as you get closer"),
+               ("800", "Low", "800 Hz"), ("1500", "Medium low", "1500 Hz"),
+               ("2000", "Medium", "2000 Hz"), ("2700", "High", "2700 Hz"),
+               ("3500", "Very high", "3500 Hz")]
+TRACK_STALE = 1.5     # stop if no screen has fed a reading for this long
+LOST_GAP = 2.0        # slow tick while the target isn't being heard
+SLICE = 0.03          # the gap is re-evaluated this often, so a stronger reading takes effect at once
+
+def _saved_tone():
+    tone = config.get_setting("track_tone", "rising")
+    return tone if any(tone == key for key, _, _ in TRACK_TONES) else "rising"
+
 def _saved_pin():
     pin = config.get_setting("buzzer_pin", config.BUZZER_PIN)
     return pin if isinstance(pin, int) and pin in PINS else config.BUZZER_PIN
@@ -68,6 +81,24 @@ def read_level(pin):
     rc, out, _ = system.run(["pinctrl", "get", str(pin)], timeout=3)
     found = re.search(r"\|\s*(lo|hi)\b", out) if rc == 0 else None
     return None if not found else LOW if found.group(1) == "lo" else HIGH
+
+def strength(rssi, floor, ceiling):
+    """A signal reading as 0 (at or below floor) .. 1 (at or above ceiling)."""
+    return max(0.0, min(1.0, (rssi - floor) / (ceiling - floor)))
+
+def beep_gap(level):
+    return 0.03 + 0.9 * (1 - level) ** 2
+
+def beep_freq(tone, level):
+    return int(700 + 2100 * level) if tone == "rising" else int(tone)
+
+def tone_preview(tone, steps=10):
+    """A short "getting closer" sample in the given tracking tone."""
+    out = []
+    for i in range(steps):
+        level = 0.2 + 0.8 * i / (steps - 1)
+        out += [(beep_freq(tone, level), BEEP_LEN), (None, round(beep_gap(level), 3))]
+    return out
 
 # ------------------------------------------------------------------ driver
 
@@ -160,6 +191,10 @@ class Buzzer:
         self._factory = device_factory
         self.active_low = bool(config.get_setting("buzzer_active_low", True))
         self.passive = bool(config.get_setting("buzzer_passive", True))
+        self.track_enabled = bool(config.get_setting("track_beep", True))
+        self.track_tone = _saved_tone()
+        self._feed = (None, 0.0)     # (signal level or None, when) from the tracking screen
+        self._retry_at = 0.0
         self.error = ""
         self.playing = None          # name of the pattern being played, or None
         self.driving = None          # LOW / HIGH while a raw level is being held
@@ -267,7 +302,7 @@ class Buzzer:
         self.driving = self.reading = None
         self.mismatches = self.readings = 0
         self.playing = name
-        self._thread = threading.Thread(target=self._run, args=(list(pattern), self._cancel, sweep), daemon=True)
+        self._thread = threading.Thread(target=self._run, args=(pattern, self._cancel, sweep), daemon=True)
         self._thread.start()
         return True
 
@@ -294,6 +329,56 @@ class Buzzer:
                 pass
             if self._cancel is cancel:
                 self.playing = self.driving = None
+
+    # --- tracking beeps ---
+    def set_tracking(self, enabled=None, tone=None):
+        """Turns tracking beeps on/off and/or picks their tone; saved."""
+        if enabled is not None:
+            self.track_enabled = bool(enabled)
+            self._retry_at = 0.0
+            if not self.track_enabled:
+                self.stop_tracking()
+        if tone is not None and any(tone == key for key, _, _ in TRACK_TONES):
+            self.track_tone = tone
+        try:
+            config.save_setting("track_beep", self.track_enabled)
+            config.save_setting("track_tone", self.track_tone)
+        except OSError as e:
+            self.error = f"Couldn't save the choice: {e}"
+
+    def track(self, rssi, floor, ceiling):
+        """Call every frame while a tracking screen is showing: rssi is the
+        latest reading, or None if the target isn't being heard. Beeps get
+        faster (and, on "rising", higher) as it nears `ceiling`. Stops by
+        itself shortly after the calls stop."""
+        if not self.track_enabled:
+            self.stop_tracking()
+            return False
+        now = time.monotonic()
+        self._feed = (None if rssi is None else strength(rssi, floor, ceiling), now)
+        if self.playing != "track":
+            if now < self._retry_at:
+                return False
+            if not self.play(self._track_steps(), "track"):
+                self._retry_at = now + 5     # no buzzer: don't hammer the pin every frame
+                return False
+        return True
+
+    def stop_tracking(self):
+        if self.playing == "track":
+            self.stop()
+
+    def _track_steps(self):
+        fresh = lambda: time.monotonic() - self._feed[1] < TRACK_STALE
+        while fresh():
+            level = self._feed[0]
+            yield beep_freq(self.track_tone, level or 0), BEEP_LEN if level is not None else 0.03
+            started = time.monotonic()
+            while fresh():
+                level = self._feed[0]
+                if time.monotonic() - started >= (LOST_GAP if level is None else beep_gap(level)):
+                    break
+                yield None, SLICE
 
     def stop(self):
         self._cancel.set()

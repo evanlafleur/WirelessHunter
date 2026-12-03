@@ -12,6 +12,7 @@ import time
 
 import pygame
 
+import buzzer
 import config
 import devicestore
 import theme
@@ -21,8 +22,8 @@ from keyboard import TextInput
 from theme import (BG, CELL, LABEL, LABEL2, LABEL3, BLUE, GREEN, RED, MARGIN, CARD_RADIUS, FILL,
                    SEPARATOR, font)
 from icons import draw_glyph
-from widgets import (Gesture, ListView, aa_rrect, band_label, draw_button, draw_cell, draw_nav_bar, draw_switch,
-                     draw_toast, fit_text, nav_height, nav_left_rect, signal_level, switch_rect, text)
+from widgets import (Gesture, ListView, aa_rrect, band_label, draw_button, draw_cell, draw_nav_bar, draw_sound_switch, draw_switch,
+                     draw_toast, fit_text, nav_height, nav_left_rect, signal_level, sound_hit_rect, switch_rect, text)
 
 W, H = config.SCREEN_SIZE
 ROW_H = 80
@@ -68,6 +69,8 @@ class UI:
         self.on_home = on_home                 # callback(), list screen only
         self.status_text = ""                  # capture status, shown while the list is empty
         self.scan_iface = ""                   # recorded with saved devices
+        self.live_signal = None                # fn(bssid) -> rssi right now or None; drives the beeps
+        self._buzzer = None
         self._count = 0                        # rows in the list as of the last draw
         self.keyboard = TextInput()            # note entry when saving a device
         self.entering_note = False
@@ -120,6 +123,10 @@ class UI:
         self.entering_note = False
         if self.on_track_start and record.get("channel"):
             self.on_track_start(record["channel"])
+
+    @property
+    def buzzer(self):
+        return self._buzzer or buzzer.shared()
 
     def say(self, message, color=LABEL):
         self._toast = (message, color, time.monotonic() + 2.2)
@@ -189,7 +196,10 @@ class UI:
             self.say(f"Couldn't save: {e}", RED)
 
     def _tap_track(self, x, y):
-        if nav_left_rect().collidepoint(x, y) or button_rect().collidepoint(x, y):
+        if sound_hit_rect().collidepoint(x, y):
+            self.buzzer.set_tracking(enabled=not self.buzzer.track_enabled)
+        elif nav_left_rect().collidepoint(x, y) or button_rect().collidepoint(x, y):
+            self.buzzer.stop_tracking()
             self.tracking = False
             self.peak_rssi = None
             self._track_record = None
@@ -318,6 +328,12 @@ class UI:
             return
         pressed = self.gesture.pressed
         draw_nav_bar(s, "Tracking", left="Back", pressed=pressed)
+        if self.live_signal is not None:
+            now_rssi = self.live_signal(self.selected)     # fresher than the screen's own refresh
+        else:
+            now_rssi = n["rssi"] if n.get("alive") else None
+        self.buzzer.track(now_rssi, -90, -35)
+        draw_sound_switch(s, self.buzzer.track_enabled, self.buzzer.error)
 
         name = n["ssid"] if n["ssid"] else "Hidden Network"
         text(s, fit_text(font(theme.BODY, "semibold"), name, W - 2 * MARGIN), font(theme.BODY, "semibold"),

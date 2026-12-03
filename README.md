@@ -259,6 +259,9 @@ sudo -E venv/bin/python3 test_display.py    # cycles red/green/blue + text
   software PWM, which wobbles when the Pi is busy. Tap the pin card
   at the top of the app to move the signal to another GPIO (only pins free
   in this setup are offered; the choice is saved).
+  The WiFi Scanner and Bluetooth tracking screens beep like a metal
+  detector (faster as you get closer, slow tick when lost), with a **Beep**
+  switch on each; **Tracking Sound** in the Buzzer app picks the tone.
   Set **Trigger** (Low: sounds when the pin is low; High) and **Type**
   (Passive: pitch can change; Active: fixed pitch); both are saved to
   `settings.json`. Needs the system packages `python3-gpiozero

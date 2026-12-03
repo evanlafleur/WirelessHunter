@@ -3,6 +3,7 @@
 # already be in monitor mode (see README). Maintains a live dict of seen APs.
 
 import os
+import statistics
 import time
 import threading
 from collections import deque
@@ -14,6 +15,7 @@ import system
 from apgroup import inherit_vendors
 from oui import OuiLookup
 
+LOST_SEC = 3.0     # no beacon for this long = not currently heard (while tracking)
 HISTORY_LEN = 40   # ~ last 40 readings for the tracking screen's mini-graph
 
 class Tracker:
@@ -107,6 +109,16 @@ class Tracker:
             if rssi is not None:
                 hist = self.history.setdefault(bssid, deque(maxlen=HISTORY_LEN))
                 hist.append(rssi)
+
+    def live(self, bssid, within=LOST_SEC):
+        """The target's signal right now (median of the last few beacons),
+        or None if it hasn't been heard in the last `within` seconds."""
+        with self.lock:
+            entry = self.networks.get(bssid)
+            if entry is None or time.time() - entry["last_seen"] > within:
+                return None
+            recent = list(self.history.get(bssid, ()))[-5:]
+        return int(statistics.median(recent)) if recent else entry.get("rssi")
 
     def get_history(self, bssid):
         with self.lock:

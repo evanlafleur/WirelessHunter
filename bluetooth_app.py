@@ -13,19 +13,21 @@ import time
 import pygame
 
 import btid
+import buzzer
 import config
 import theme
 from bluetooth_scan import BleScanner
 from theme import (BG, CELL, SEPARATOR, FILL, LABEL, LABEL2, LABEL3, BLUE, GREEN, RED, ORANGE, YELLOW,
                    MARGIN, CARD_RADIUS, font)
 from icons import draw_glyph
-from widgets import (Gesture, ListView, aa_rrect, draw_button, draw_cell, draw_nav_bar, draw_pill,
+from widgets import (Gesture, ListView, aa_rrect, draw_button, draw_cell, draw_nav_bar, draw_pill, draw_sound_switch, sound_hit_rect,
                      draw_segmented, fit_text, nav_height, nav_left_rect, segmented_index, text, wrap_text)
 
 W, H = config.SCREEN_SIZE
 ROW_H = 80
 BUTTON_H = 60
 POLL_SEC = 0.5
+HEARD_SEC = 5          # beeps fall back to the slow "searching" tick after this long unheard
 FILTERS = [("all", "All"), ("trackers", "Trackers")]
 SEG_RECT = pygame.Rect(MARGIN, nav_height(large=True) + 10, W - 2 * MARGIN, 36)
 LIST_TOP = SEG_RECT.bottom + 46
@@ -64,7 +66,12 @@ def titles(d):
 
 
 class BluetoothApp:
+    @property
+    def buzzer(self):
+        return self._buzzer or buzzer.shared()
+
     def __init__(self, on_home=None, scanner=None):
+        self._buzzer = None
         pygame.init()
         self.screen = pygame.Surface(config.SCREEN_SIZE)
         self.on_home = on_home
@@ -88,6 +95,7 @@ class BluetoothApp:
         self.scanner.start()
 
     def _leave(self):
+        self.buzzer.stop_tracking()
         self.scanner.stop()
         self.selected = None
         self.tracking = False
@@ -149,7 +157,10 @@ class BluetoothApp:
             self.peak = None
 
     def _tap_tracking(self, x, y):
-        if nav_left_rect().collidepoint(x, y) or button_rect().collidepoint(x, y):
+        if sound_hit_rect().collidepoint(x, y):
+            self.buzzer.set_tracking(enabled=not self.buzzer.track_enabled)
+        elif nav_left_rect().collidepoint(x, y) or button_rect().collidepoint(x, y):
+            self.buzzer.stop_tracking()
             self.tracking = False
             self.peak = None
 
@@ -268,6 +279,9 @@ class BluetoothApp:
         pressed = self.gesture.pressed
         draw_nav_bar(s, "Tracking", left="Back", pressed=pressed)
         history = self.scanner.get_history(self.selected)
+        heard = d is not None and time.time() - d["last_seen"] < HEARD_SEC
+        self.buzzer.track(smoothed(history, d.get("rssi")) if heard else None, -100, -40)
+        draw_sound_switch(s, self.buzzer.track_enabled, self.buzzer.error)
         name = titles(d)[0] if d else "Device"
         text(s, fit_text(font(theme.BODY, "semibold"), name, W - 2 * MARGIN), font(theme.BODY, "semibold"), LABEL,
              (W // 2, 92), "midtop")
