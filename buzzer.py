@@ -1,0 +1,175 @@
+# --- buzzer.py ---
+# Drives a small 3-pin buzzer module (e.g. a YL-44) from one GPIO pin
+# (config.BUZZER_PIN, BCM numbering). Modules differ in two ways, both
+# selectable in Settings > Buzzer Test and saved to settings.json:
+#   trigger  low  - sounds when the pin is pulled low (idle = pin high)
+#            high - sounds when the pin is driven high
+#   type     passive - needs a square wave, whose frequency sets the pitch
+#            active  - has its own oscillator: just switched on and off
+#
+# A "pattern" is a list of (frequency_hz or None for silence, seconds). It
+# plays on a background thread so the touch UI never blocks.
+
+import threading
+
+import config
+import system
+
+DEFAULT_TONE = 2000
+LOW_TONE, MID_TONE, HIGH_TONE = 800, 2000, 3500
+SPEEDS = {"slow": 0.6, "medium": 0.25, "fast": 0.07}   # gap between beeps, seconds
+BEEP_LEN = 0.07
+
+# ---------------------------------------------------------------- patterns
+
+def single_beep(freq=DEFAULT_TONE, length=0.2):
+    return [(freq, length)]
+
+def repeated(gap, total=3.0, freq=DEFAULT_TONE):
+    """Evenly spaced beeps for about `total` seconds."""
+    count = max(3, int(round(total / (BEEP_LEN + gap))))
+    return [(freq, BEEP_LEN), (None, gap)] * count
+
+def approach(steps=28):
+    """Metal-detector demo: beeps get faster and higher, as if closing in."""
+    out = []
+    for i in range(steps):
+        t = i / (steps - 1)
+        out += [(int(700 + 2100 * t), BEEP_LEN), (None, round(0.75 * (1 - t) ** 2 + 0.03, 3))]
+    return out + [(2800, 0.5)]
+
+def tone_sweep(low=400, high=4000, steps=40):
+    """One continuous tone rising from low to high and back down."""
+    up = [(int(low * (high / low) ** (i / (steps - 1))), 0.035) for i in range(steps)]
+    return up + up[::-1]
+
+# ------------------------------------------------------------------ driver
+
+def _make_device(pin, active_low):
+    from gpiozero import PWMOutputDevice
+    return PWMOutputDevice(pin, active_high=not active_low, initial_value=0, frequency=DEFAULT_TONE)
+
+
+class Buzzer:
+    def __init__(self, pin=None, device_factory=_make_device):
+        self.pin = config.BUZZER_PIN if pin is None else pin
+        self._factory = device_factory
+        self.active_low = bool(config.get_setting("buzzer_active_low", True))
+        self.passive = bool(config.get_setting("buzzer_passive", True))
+        self.error = ""
+        self.playing = None          # name of the pattern being played, or None
+        self._device = None
+        self._thread = None
+        self._cancel = threading.Event()
+        self._lock = threading.RLock()
+
+    # --- device ---
+    def open(self):
+        """Claims the pin and drives it silent. Returns True if usable;
+        otherwise self.error says why. Safe to call repeatedly."""
+        with self._lock:
+            if self._device is not None:
+                return True
+            try:
+                self._device = self._factory(self.pin, self.active_low)
+                self.error = ""
+                return True
+            except ImportError:
+                self.error = "GPIO library missing. Run: sudo apt install python3-gpiozero python3-lgpio"
+            except Exception as e:
+                self.error = f"Can't use GPIO{self.pin}: {str(e) or e.__class__.__name__}"
+            return False
+
+    def _release(self):
+        if self._device is not None:
+            try:
+                self._device.off()
+                self._device.close()
+            except Exception:
+                pass
+            self._device = None
+
+    def configure(self, active_low=None, passive=None):
+        """Changes trigger level / type, saves the choice, and re-opens the pin."""
+        self.stop()
+        with self._lock:
+            if passive is not None:
+                self.passive = bool(passive)
+            if active_low is not None and bool(active_low) != self.active_low:
+                self.active_low = bool(active_low)
+                self._release()
+            try:
+                config.save_setting("buzzer_active_low", self.active_low)
+                config.save_setting("buzzer_passive", self.passive)
+            except OSError as e:
+                self.error = f"Couldn't save the choice: {e}"
+                return False
+            return self.open()
+
+    def _sound(self, freq, sweep):
+        dev = self._device
+        dev.value = 0
+        if freq is None:
+            return
+        if self.passive or sweep:     # the tone test always sends a square wave: that's how you tell the types apart
+            dev.frequency = freq
+            dev.value = 0.5
+        else:
+            dev.value = 1
+
+    # --- playback ---
+    def play(self, pattern, name="beep", sweep=False):
+        """Starts a pattern, replacing whatever is playing. Returns False if the pin can't be used."""
+        self.stop()
+        if not self.open():
+            return False
+        self._cancel = threading.Event()
+        self.playing = name
+        self._thread = threading.Thread(target=self._run, args=(list(pattern), self._cancel, sweep), daemon=True)
+        self._thread.start()
+        return True
+
+    def _run(self, pattern, cancel, sweep):
+        try:
+            for freq, seconds in pattern:
+                if cancel.is_set():
+                    break
+                self._sound(freq, sweep)
+                if cancel.wait(seconds):
+                    break
+        except Exception as e:
+            self.error = f"Buzzer error: {e}"
+        finally:
+            try:
+                self._device.value = 0
+            except Exception:
+                pass
+            if self._cancel is cancel:
+                self.playing = None
+
+    def stop(self):
+        self._cancel.set()
+        thread, self._thread = self._thread, None
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=2)
+        self.playing = None
+
+    def close(self):
+        """Call on exit. Releasing the pin returns it to an input, which a
+        low-trigger module hears as "on" - so leave it driven to its idle level."""
+        self.stop()
+        with self._lock:
+            used = self._device is not None
+            self._release()
+            if used:
+                system.run(["pinctrl", "set", str(self.pin), "op", "dh" if self.active_low else "dl"], timeout=5)
+
+
+_shared = None
+
+def shared():
+    """The app-wide buzzer instance."""
+    global _shared
+    if _shared is None:
+        _shared = Buzzer()
+    return _shared

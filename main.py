@@ -16,6 +16,7 @@
 import time
 import pygame
 
+import buzzer
 import config
 from sniffer import Tracker
 from ui import UI
@@ -32,6 +33,7 @@ from display import Display
 def main():
     tracker = Tracker(config.IFACE, config.MANUF_FILE)
     tracker.start()
+    buzzer.shared().open()     # drive the buzzer pin to its quiet level straight away
 
     current_app = "home"
 
@@ -61,6 +63,7 @@ def main():
         # display and capture, then hand over to the restart logic
         tracker.stop()
         bluetooth_app.scanner.stop()
+        buzzer.shared().close()
         display.close()
         updater.restart_process()
 
@@ -267,6 +270,7 @@ def main():
     finally:
         tracker.stop()
         bluetooth_app.scanner.stop()
+        buzzer.shared().close()
         display.close()
 
 if __name__ == "__main__":

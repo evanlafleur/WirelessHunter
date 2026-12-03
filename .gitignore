@@ -6,3 +6,4 @@ venv/
 .env
 settings.json
 saved_devices/
+.lgd-nfy*

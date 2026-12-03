@@ -29,6 +29,9 @@ def _load_settings():
 
 _settings = _load_settings()
 
+def get_setting(key, default=None):
+    return _settings.get(key, default)
+
 def save_setting(key, value):
     _settings[key] = value
     tmp = SETTINGS_PATH + ".tmp"
@@ -46,6 +49,7 @@ def _load_scan_iface():
 IFACE = _load_scan_iface()  # the scanning antenna (change it in Settings > Scan Antenna)
 NET_IFACE = "wlan0"         # onboard Pi wifi, used for internet (Settings > Wi-Fi)
 MANUF_FILE = "manuf.raw"    # OUI vendor database shipped alongside this project
+BUZZER_PIN = 18             # buzzer signal wire, BCM numbering (18 = physical pin 12)
 SERVICE_NAME = "wifi-hunter"  # systemd unit restarted after an update (see wifi-hunter.service)
 GONE_AFTER_SEC = 180        # mark an AP "gone" if not seen in this many seconds
 CHANNELS_24 = [1, 6, 11]              # quick-hop set for 2.4GHz (expand as needed)

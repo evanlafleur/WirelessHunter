@@ -161,13 +161,18 @@ def _bluetooth(s, u, c, level):
     for a, b in zip(pts, pts[1:]):
         _line(s, c, _p(u, *a), _p(u, *b), 9 * u)
 
+def _speaker(s, u, c, level):
+    pygame.draw.polygon(s, c, [_p(u, 8, 36), _p(u, 26, 36), _p(u, 50, 14), _p(u, 50, 86), _p(u, 26, 64), _p(u, 8, 64)])
+    for r0, r1 in ((16, 24), (31, 39)):
+        _sector(s, c, 50 * u, 50 * u, r0 * u, r1 * u, -48, 48)
+
 _GLYPHS = {
     "wifi": _wifi, "radar": _radar, "gear": _gear, "chevron_right": _chevron_right,
     "chevron_left": _chevron_left, "check": _check, "plus": _plus, "minus": _minus,
     "xmark": _xmark, "refresh": _refresh, "power": _power, "antenna": _antenna,
     "eye_slash": _eye_slash, "shift": _shift, "shift_fill": _shift_fill,
     "backspace": _backspace, "lock": _lock, "download": _download, "bookmark": _bookmark,
-    "pencil": _pencil, "trash": _trash, "bars": _bars, "bluetooth": _bluetooth,
+    "pencil": _pencil, "trash": _trash, "bars": _bars, "bluetooth": _bluetooth, "speaker": _speaker,
 }
 
 @functools.lru_cache(maxsize=512)
