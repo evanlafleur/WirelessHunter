@@ -151,7 +151,7 @@ class BuzzerApp:
                  (rect.centerx, rect.y + 24), "center")
             text(surface, f"GPIO{pin}", font(theme.FOOTNOTE), LABEL if selected else LABEL2,
                  (rect.centerx, rect.y + 49), "center")
-        notes = ("Big numbers are the physical header pins.",
+        notes = ("Cleanest tone: pins 12, 32, 33 or 35 (hardware PWM).",
                  "To stop a boot-time beep (low trigger), add to config.txt:",
                  f"gpio={b.pin}=op,dh")
         for i, line in enumerate(notes):

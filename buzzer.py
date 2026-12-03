@@ -12,8 +12,10 @@
 # (used by the wiring check). It plays on a background thread so the touch
 # UI never blocks.
 
+import os
 import re
 import threading
+import time
 
 import config
 import system
@@ -69,7 +71,85 @@ def read_level(pin):
 
 # ------------------------------------------------------------------ driver
 
+# Pins wired to the SoC's PWM generator: BCM pin -> (channel, pinctrl alt function)
+HW_PINS = {12: (0, "a0"), 13: (1, "a0"), 18: (0, "a5"), 19: (1, "a5")}
+PWM_CHIP = "/sys/class/pwm/pwmchip0"     # exists once `dtoverlay=pwm` is enabled
+
+def _read_int(path):
+    with open(path) as f:
+        return int(f.read().strip() or 0)
+
+def _write(path, value):
+    with open(path, "w") as f:
+        f.write(str(value))
+
+
+class HardwarePWM:
+    """The same small interface as gpiozero's PWMOutputDevice, driven by the
+    hardware PWM through sysfs. The tone doesn't wobble when the Pi is busy,
+    which software PWM does. value: 0 = quiet, 0.5 = tone, 1 = constantly on."""
+    library = "Hardware PWM"
+
+    def __init__(self, pin, active_low):
+        channel, alt = HW_PINS[pin]
+        self._dir = os.path.join(PWM_CHIP, f"pwm{channel}")
+        if not os.path.isdir(self._dir):
+            _write(os.path.join(PWM_CHIP, "export"), channel)
+            deadline = time.monotonic() + 1
+            while not os.path.isdir(self._dir) and time.monotonic() < deadline:
+                time.sleep(0.02)
+        self._active_low = active_low
+        self._value = 0
+        self._frequency = DEFAULT_TONE
+        self._duty = _read_int(os.path.join(self._dir, "duty_cycle"))
+        self._apply()
+        _write(os.path.join(self._dir, "enable"), 1)
+        # route the pin to the PWM only once it's already producing the quiet level
+        if system.run(["pinctrl", "set", str(pin), alt], timeout=5)[0] != 0:
+            raise OSError("couldn't route the pin to the PWM")
+
+    def _apply(self):
+        period = int(round(1e9 / self._frequency))          # nanoseconds
+        level = 1 - self._value if self._active_low else self._value
+        duty = int(round(period * level))
+        writes = [("period", period), ("duty_cycle", duty)]
+        if period < self._duty:                             # the kernel rejects duty > period at any moment
+            writes.reverse()
+        for name, number in writes:
+            _write(os.path.join(self._dir, name), number)
+        self._duty = duty
+
+    @property
+    def value(self):
+        return self._value
+
+    @value.setter
+    def value(self, value):
+        self._value = value
+        self._apply()
+
+    @property
+    def frequency(self):
+        return self._frequency
+
+    @frequency.setter
+    def frequency(self, frequency):
+        self._frequency = frequency
+        self._apply()
+
+    def off(self):
+        self.value = 0
+
+    def close(self):
+        pass        # left running at the quiet level, so the buzzer stays silent
+
+
 def _make_device(pin, active_low):
+    if pin in HW_PINS and os.path.isdir(PWM_CHIP):
+        try:
+            return HardwarePWM(pin, active_low)
+        except (OSError, ValueError):
+            pass    # fall back to software PWM
     from gpiozero import PWMOutputDevice
     return PWMOutputDevice(pin, active_high=not active_low, initial_value=0, frequency=DEFAULT_TONE)
 
@@ -119,9 +199,11 @@ class Buzzer:
 
     @property
     def library(self):
-        """Which GPIO backend gpiozero picked, e.g. "LGPIO"."""
+        """"Hardware PWM", or which software backend gpiozero picked, e.g. "LGPIO"."""
+        if isinstance(self._device, HardwarePWM):
+            return self._device.library
         factory = getattr(self._device, "pin_factory", None)
-        return type(factory).__name__.replace("Factory", "") if factory else ""
+        return type(factory).__name__.replace("Factory", "") + " (software)" if factory else ""
 
     def configure(self, active_low=None, passive=None):
         """Changes trigger level / type, saves the choice, and re-opens the pin."""

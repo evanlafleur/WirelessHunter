@@ -246,7 +246,14 @@ sudo -E venv/bin/python3 test_display.py    # cycles red/green/blue + text
   rising-and-falling **Tone Shift**, **Stop**, and a **Wiring Check** that
   holds the pin low and then high (no PWM, ignoring the settings) and reads
   the level back. Wiring: VCC to 3.3V (physical pin 1 or 17), I/O to GPIO18
-  (physical pin 12) by default, GND to ground (pin 14). Tap the pin card
+  (physical pin 12) by default, GND to ground (pin 14). For a clean tone
+  from a passive buzzer use hardware PWM: put I/O on physical pin 12, 32,
+  33 or 35 (GPIO18/12/13/19) and in `/boot/firmware/config.txt` add
+  `dtoverlay=pwm,pin=18,func=2` and change `dtparam=audio=on` to
+  `dtparam=audio=off` (the headphone jack uses the same PWM hardware), then
+  reboot. The app routes whichever of those pins you pick, and shows
+  "Hardware PWM" under the pin when it's in use; otherwise it falls back to
+  software PWM, which wobbles when the Pi is busy. Tap the pin card
   at the top of the app to move the signal to another GPIO (only pins free
   in this setup are offered; the choice is saved).
   Set **Trigger** (Low: sounds when the pin is low; High) and **Type**
