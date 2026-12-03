@@ -13,6 +13,9 @@ detection and a hot/cold finder), and **Settings**
 (Wi-Fi connection for updates, SSID whitelist editor, scan-antenna picker,
 shutdown/reboot). More apps get added the same way.
 
+Full details of every app and setting are in
+[DOCUMENTATION.md](DOCUMENTATION.md).
+
 This build replaced an earlier Adafruit 2.8" resistive PiTFT (broken touch
 controller, SPI framebuffer, 4 physical buttons) with a 7" DSI capacitive
 touchscreen. The DSI panel is a real DRM/KMS display, so the app draws
