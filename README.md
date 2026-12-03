@@ -2,9 +2,8 @@
 
 Launches into a phone-style home screen with app icons. Currently:
 **WiFi Scanner** (tracks SSIDs/BSSIDs/manufacturers, live list + detail +
-direction-finding tracking screen), **Radar** (manual-sweep polar RSSI
-plot - no magnetometer needed, see below; currently switched off for
-maintenance), **Update System** (shows the installed version, lists
+direction-finding tracking screen), **Direction** (turn on
+the spot to find which way an access point lies, no extra hardware), **Update System** (shows the installed version, lists
 what's new on GitHub, and updates + restarts on request), **Saved Devices**
 (the devices you've saved from the scanner, with their details and your
 notes), **Channels** (a Wi-Fi analyzer graph and quietest-channel
@@ -206,18 +205,12 @@ sudo -E venv/bin/python3 test_display.py    # cycles red/green/blue + text
   systemd the restart is `systemctl restart wifi-hunter`
   (`SERVICE_NAME` in `config.py`); run by hand, the app re-executes
   itself. Bump `VERSION` when you cut a release
-- `radar_app.py` — the **Radar** app (currently switched off: its home
-  screen icon shows an "Under Maintenance" alert. To bring it back, delete
-  the `"maintenance": True` line from its entry in `launcher.py`). Pick a target network, then
-  physically rotate your directional antenna while dragging a finger
-  around the on-screen dial to match your heading - the app samples live
-  RSSI at the current angle and plots a blip (closer to center = stronger
-  signal). Sweep a full circle and the blip closest to center marks your
-  best bearing. There's no magnetometer/gyro on this build, so the angle
-  is relative to wherever you started the drag, not true north - you're
-  the sensor, syncing the needle to your own rotation. Tap **Targets** to
-  stop and pick a different target, **Reset** to clear the sweep and
-  start over on the same one
+- `direction_app.py` / `direction.py` — the **Direction** app: hold the
+  device to your chest and turn once on the spot while a needle paces you;
+  it fits the readings around the circle and points toward the access
+  point, with a confidence rating. A rough heading only
+- `scripts/quiet-boot.sh` — hides the Pi's boot messages (`sudo sh
+  scripts/quiet-boot.sh`, then reboot; `--undo` restores)
 - `settings_app.py` — the **Settings** app: a main menu that pushes
   sub-screens onto a stack. To add a setting, write a `SettingsScreen`
   (`settings_base.py`) and add a row to the menu:
@@ -368,9 +361,9 @@ prototype earlier in this build.
 - RSSI on some Realtek monitor-mode drivers is less reliable than on `mt76`
   chips — validate against `airodump-ng` on the same adapter if numbers look off
 - `main.py` handles both `MOUSEBUTTONDOWN/UP` and `FINGERDOWN/UP` events
-  (now also `MOUSEMOTION`/`FINGERMOTION` for the Radar app's drag) since
+  (and `MOUSEMOTION`/`FINGERMOTION` for scrolling) since
   it's untested which ones SDL emits for this panel's touch driver — if
-  taps or the radar needle don't register, check which event type
+  taps or scrolling doesn't work, check which event type
   actually fires (add a quick `print(event)` in the loop) and let me know
 - The onboard `wlan0` (Broadcom) generally can't do monitor mode with the
   stock firmware, so picking it as the scan antenna will usually just
@@ -382,7 +375,5 @@ prototype earlier in this build.
   single-user device; don't use this scheme on a shared machine
 - SSIDs containing commas can't be whitelisted (the `.env` format is
   comma-separated)
-- The Alfa adapter can only sit on one channel at a time. WiFi Scanner's
-  Tracking screen and Radar's sweep both lock the channel while active -
-  if you start one while the other is also active, whichever locks/
-  unlocks last wins. Not a bug, just don't run both trackers at once
+- The Alfa adapter can only sit on one channel at a time. Tracking and
+  Direction both lock it while in use

@@ -144,6 +144,11 @@ class Tracker:
             latest = entry.get("rssi")
         return int(statistics.median(window)) if window else latest
 
+    def readings_since(self, bssid, since):
+        """[(time, rssi)] for every beacon heard from this network after `since`."""
+        with self.lock:
+            return [(t, r) for t, r in self._recent.get(bssid, ()) if t > since]
+
     def rate(self, bssid, over=2.0):
         """Beacons per second heard from this network lately."""
         now = time.time()

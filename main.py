@@ -7,7 +7,7 @@
 # writing is needed.
 #
 # App switching: main.py owns a single "current app" id ("home", "wifi",
-# "radar", "settings", ...) and routes touch/draw calls to whichever app
+# "direction", "settings", ...) and routes touch/draw calls to whichever app
 # is active. Every app instance is created once at startup and kept alive
 # for the whole run (so e.g. the WiFi scanner's scroll position survives
 # a trip back to the launcher); only the sniffer keeps working in the
@@ -20,7 +20,7 @@ import buzzer
 import config
 from sniffer import Tracker
 from ui import UI
-from radar_app import RadarApp
+from direction_app import DirectionApp
 from launcher import Launcher
 from settings_app import SettingsApp
 from update_app import UpdateApp
@@ -45,7 +45,9 @@ def main():
     def launch(app_id):
         nonlocal current_app
         current_app = app_id
-        if app_id == "update":
+        if app_id == "direction":
+            direction_app.on_enter()
+        elif app_id == "update":
             update_app.on_enter()   # check GitHub every time the app is opened
         elif app_id == "saved":
             saved_app.on_enter()    # re-read the saved_devices folder
@@ -76,11 +78,13 @@ def main():
         on_track_stop=lambda: tracker.unlock_channel(),
         on_home=go_home,
     )
-    radar_app = RadarApp(
+    direction_app = DirectionApp(
         on_home=go_home,
         on_lock_channel=lambda channel: tracker.lock_channel(channel),
         on_unlock_channel=lambda: tracker.unlock_channel(),
     )
+    direction_app.readings_since = tracker.readings_since
+    direction_app.live_signal = tracker.live
     settings_app = SettingsApp(on_home=go_home, tracker=tracker)
     update_app = UpdateApp(on_home=go_home, on_restart=restart)
     saved_app = SavedApp(on_home=go_home, on_track=track_saved)
@@ -96,9 +100,7 @@ def main():
     last_refresh = time.monotonic()
     last_mode = None
 
-    radar_networks = tracker.snapshot()
-    radar_last_refresh = time.monotonic()
-    radar_was_active = False
+    direction_last_refresh = float("-inf")
     channel_last_refresh = float("-inf")
     touched_at = time.monotonic()
 
@@ -128,21 +130,13 @@ def main():
             else:
                 last_mode = None
 
-            if current_app == "radar":
-                is_sweeping = radar_app.target_bssid is not None
-                interval = config.DETAIL_REFRESH_SEC if is_sweeping else config.LIST_REFRESH_SEC
+            if current_app == "direction":
                 now = time.monotonic()
-                if not radar_was_active or now - radar_last_refresh >= interval:
-                    if is_sweeping:
-                        snap = tracker.snapshot()
-                        entry = next((n for n in snap if n["bssid"] == radar_app.target_bssid), None)
-                        radar_app.update_rssi(entry["rssi"] if entry else None)
-                    else:
-                        radar_networks = wifi_ui.visible_networks(tracker.snapshot())
-                    radar_last_refresh = now
-                radar_was_active = True
+                if now - direction_last_refresh >= config.DETAIL_REFRESH_SEC:
+                    direction_app.set_networks(wifi_ui.visible_networks(tracker.snapshot()))
+                    direction_last_refresh = now
             else:
-                radar_was_active = False
+                direction_last_refresh = float("-inf")
 
             if current_app == "channels":
                 now = time.monotonic()
@@ -164,7 +158,7 @@ def main():
                     continue
 
                 if event.type in (pygame.MOUSEMOTION, pygame.FINGERMOTION):
-                    # Drags scroll lists in every app and steer the radar needle.
+                    # Drags scroll the lists in every app.
                     if event.type == pygame.FINGERMOTION:
                         px = event.x * config.PHYSICAL_SIZE[0]
                         py = event.y * config.PHYSICAL_SIZE[1]
@@ -177,8 +171,8 @@ def main():
                         launcher.touch_drag(lx, ly)
                     elif current_app == "wifi":
                         wifi_ui.touch_drag(lx, ly)
-                    elif current_app == "radar":
-                        radar_app.touch_drag(lx, ly)
+                    elif current_app == "direction":
+                        direction_app.touch_drag(lx, ly)
                     elif current_app == "settings":
                         settings_app.touch_drag(lx, ly)
                     elif current_app == "update":
@@ -216,11 +210,11 @@ def main():
                         wifi_ui.touch_down(lx, ly)
                     else:
                         wifi_ui.touch_up(lx, ly, networks)
-                elif current_app == "radar":
+                elif current_app == "direction":
                     if is_down:
-                        radar_app.touch_down(lx, ly)
+                        direction_app.touch_down(lx, ly)
                     else:
-                        radar_app.touch_up(lx, ly, radar_networks)
+                        direction_app.touch_up(lx, ly)
                 elif current_app == "settings":
                     if is_down:
                         settings_app.touch_down(lx, ly)
@@ -264,9 +258,9 @@ def main():
             elif current_app == "wifi":
                 wifi_ui.draw(networks, history)
                 display.push(wifi_ui.screen)
-            elif current_app == "radar":
-                radar_app.draw(radar_networks)
-                display.push(radar_app.screen)
+            elif current_app == "direction":
+                direction_app.draw()
+                display.push(direction_app.screen)
             elif current_app == "settings":
                 settings_app.draw()
                 display.push(settings_app.screen)

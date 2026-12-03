@@ -1,6 +1,6 @@
 # WiFi Hunter — Complete Documentation
 
-Describes version **1.8.2**. For a shorter overview see `README.md`.
+Describes version **1.9.0**. For a shorter overview see `README.md`.
 
 ## Contents
 
@@ -143,7 +143,19 @@ sudo systemctl enable --now wifi-hunter
 
 Stop the service before running `start.sh` by hand.
 
-### 3.8 Recommended: keep NetworkManager off the scanning adapter
+### 3.8 Optional: hide the boot messages
+
+```bash
+sudo sh scripts/quiet-boot.sh
+sudo reboot
+```
+
+The screen stays black until the app appears. It edits `cmdline.txt` and
+`config.txt` in `/boot/firmware`, keeping copies; restore them with
+`sudo sh scripts/quiet-boot.sh --undo`. Boot messages remain available with
+`journalctl -b`.
+
+### 3.9 Recommended: keep NetworkManager off the scanning adapter
 
 The app marks the adapter unmanaged itself. To also prevent NetworkManager
 grabbing it during boot:
@@ -257,12 +269,28 @@ Buttons: **Track** (opens scanner tracking on the saved channel; shows
 "Searching for this device…" until it is heard), **Edit Note**, **Delete**
 (asks first).
 
-### 4.5 Radar (switched off)
+### 4.5 Direction
 
-The icon shows an "Under Maintenance" message. The code is a manual-sweep
-plot: with no compass on board, you drag a needle to match the direction
-your antenna points and it plots signal strength by angle. To re-enable it,
-remove `"maintenance": True` from its entry in `launcher.py`.
+Finds roughly which way an access point lies, with no extra hardware. Your
+body shields the antennas from signals behind you, so readings are stronger
+when you face the target.
+
+1. Pick a network.
+2. Hold the device flat against your chest and tap **Start**. The way you
+   face is "ahead".
+3. After the 3-second countdown, turn once to your right on the spot, keeping
+   pace with the needle (20, 30 or 45 seconds; 1, 2 and 3 pips mark the
+   quarters if **Pace beeps** is on).
+4. The result says which way to turn from your starting direction, with a
+   confidence rating, and plots the readings around the circle (further out
+   means stronger).
+
+It fits one smooth hump to the whole turn instead of trusting the strongest
+reading. "Good" needs at least 8 dB between sides; "Fair" 4 dB; otherwise it
+reports no clear direction. Expect a rough heading only. Reflections indoors
+can mislead it, and an uneven turn skews the angle: sweep from two or three
+spots and walk toward where they agree. (This replaced the earlier
+drag-the-needle Radar app.)
 
 ### 4.6 Update System
 
@@ -332,6 +360,8 @@ by hand take effect after a restart; edits made in the app apply at once.
 | `buzzer_pin` | Buzzer (GPIO number) | `18` |
 | `buzzer_active_low` | Buzzer > Trigger | `true` |
 | `buzzer_passive` | Buzzer > Type | `true` |
+| `turn_seconds` | Direction | `30` |
+| `pace_beep` | Direction > Pace beeps | `true` |
 | `tracking_beep` | Beep switch on tracking screens, or Buzzer > Tracking Sound | `false` |
 | `track_tone` | Buzzer > Tracking Sound | `"rising"` |
 
@@ -419,7 +449,8 @@ owner so you can edit them.
 | `channels.py`, `channel_app.py` | Channel maths and screen |
 | `bluetooth_scan.py`, `btid.py`, `bluetooth_app.py` | Bluetooth scan, identification, screen |
 | `devicestore.py`, `saved_app.py` | Saved devices |
-| `radar_app.py` | Radar |
+| `direction.py`, `direction_app.py` | Direction finding |
+| `scripts/quiet-boot.sh` | Hides boot messages |
 | `updater.py`, `update_app.py`, `VERSION` | Self-update |
 | `buzzer.py`, `buzzer_app.py` | Buzzer driver and screen |
 | `settings_app.py`, `settings_base.py`, `settings_wifi.py`, `settings_whitelist.py`, `settings_antenna.py` | Settings |
@@ -461,7 +492,7 @@ doesn't end up with local changes.
 | Symptom | Check |
 |---|---|
 | Sluggish, laggy | `vcgencmd get_throttled` should print `throttled=0x0`; if not, fix the power supply or cable |
-| No networks | `iw dev wlan1 info` should say `type monitor`. Read the status line on the empty list. See 3.8 |
+| No networks | `iw dev wlan1 info` should say `type monitor`. Read the status line on the empty list. See 3.9 |
 | "wlan1 not found" | `lsusb`, `iw dev`, driver (3.3); pick another antenna in Settings |
 | App not starting | `journalctl -u wifi-hunter -n 40 --no-pager` |
 | `XDG_RUNTIME_DIR` warning | Harmless |
@@ -482,7 +513,8 @@ doesn't end up with local changes.
 - The 5 GHz channel list doesn't cover every channel or region.
 - The onboard `wlan0` generally can't do monitor mode.
 - Wi-Fi passwords are briefly visible in the process list while connecting.
-- Radar is disabled.
+- Direction finding gives a rough heading only; its accuracy hasn't been
+  measured.
 - Ideas not implemented: deauthentication-attack detection, packet capture
   export, watch-list alerts, location stamps with GPS.
 
