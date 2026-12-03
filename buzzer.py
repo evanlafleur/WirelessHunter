@@ -1,15 +1,18 @@
 # --- buzzer.py ---
 # Drives a small 3-pin buzzer module (e.g. a YL-44) from one GPIO pin
 # (config.BUZZER_PIN, BCM numbering). Modules differ in two ways, both
-# selectable in Settings > Buzzer Test and saved to settings.json:
+# selectable in the Buzzer app and saved to settings.json:
 #   trigger  low  - sounds when the pin is pulled low (idle = pin high)
 #            high - sounds when the pin is driven high
 #   type     passive - needs a square wave, whose frequency sets the pitch
 #            active  - has its own oscillator: just switched on and off
 #
-# A "pattern" is a list of (frequency_hz or None for silence, seconds). It
-# plays on a background thread so the touch UI never blocks.
+# A "pattern" is a list of (step, seconds), where step is a frequency in Hz,
+# None for silence, or LOW / HIGH to hold the pin at that electrical level
+# (used by the wiring check). It plays on a background thread so the touch
+# UI never blocks.
 
+import re
 import threading
 
 import config
@@ -19,6 +22,7 @@ DEFAULT_TONE = 2000
 LOW_TONE, MID_TONE, HIGH_TONE = 800, 2000, 3500
 SPEEDS = {"slow": 0.6, "medium": 0.25, "fast": 0.07}   # gap between beeps, seconds
 BEEP_LEN = 0.07
+LOW, HIGH = "low", "high"      # raw pin levels, whatever the trigger setting
 
 # ---------------------------------------------------------------- patterns
 
@@ -43,6 +47,16 @@ def tone_sweep(low=400, high=4000, steps=40):
     up = [(int(low * (high / low) ** (i / (steps - 1))), 0.035) for i in range(steps)]
     return up + up[::-1]
 
+def wiring_check(cycles=3, hold=1.2):
+    """Steady low, then steady high: no PWM and no trigger/type assumptions."""
+    return [(LOW, hold), (HIGH, hold)] * cycles
+
+def read_level(pin):
+    """The pin's actual level as the system sees it: "low", "high" or None."""
+    rc, out, _ = system.run(["pinctrl", "get", str(pin)], timeout=3)
+    found = re.search(r"\|\s*(lo|hi)\b", out) if rc == 0 else None
+    return None if not found else LOW if found.group(1) == "lo" else HIGH
+
 # ------------------------------------------------------------------ driver
 
 def _make_device(pin, active_low):
@@ -58,6 +72,10 @@ class Buzzer:
         self.passive = bool(config.get_setting("buzzer_passive", True))
         self.error = ""
         self.playing = None          # name of the pattern being played, or None
+        self.driving = None          # LOW / HIGH while a raw level is being held
+        self.reading = None          # what the pin actually read back during it
+        self.mismatches = 0          # raw-level steps where the pin didn't follow
+        self.readings = 0
         self._device = None
         self._thread = None
         self._cancel = threading.Event()
@@ -89,6 +107,12 @@ class Buzzer:
                 pass
             self._device = None
 
+    @property
+    def library(self):
+        """Which GPIO backend gpiozero picked, e.g. "LGPIO"."""
+        factory = getattr(self._device, "pin_factory", None)
+        return type(factory).__name__.replace("Factory", "") if factory else ""
+
     def configure(self, active_low=None, passive=None):
         """Changes trigger level / type, saves the choice, and re-opens the pin."""
         self.stop()
@@ -108,6 +132,10 @@ class Buzzer:
 
     def _sound(self, freq, sweep):
         dev = self._device
+        if freq in (LOW, HIGH):
+            # value 1 means "sounding", which is electrically low on a low-trigger setup
+            dev.value = 1 if (freq == LOW) == self.active_low else 0
+            return
         dev.value = 0
         if freq is None:
             return
@@ -124,6 +152,8 @@ class Buzzer:
         if not self.open():
             return False
         self._cancel = threading.Event()
+        self.driving = self.reading = None
+        self.mismatches = self.readings = 0
         self.playing = name
         self._thread = threading.Thread(target=self._run, args=(list(pattern), self._cancel, sweep), daemon=True)
         self._thread.start()
@@ -135,6 +165,12 @@ class Buzzer:
                 if cancel.is_set():
                     break
                 self._sound(freq, sweep)
+                if freq in (LOW, HIGH):
+                    self.driving = freq
+                    self.reading = read_level(self.pin)
+                    if self.reading:
+                        self.readings += 1
+                        self.mismatches += self.reading != freq
                 if cancel.wait(seconds):
                     break
         except Exception as e:
@@ -145,14 +181,14 @@ class Buzzer:
             except Exception:
                 pass
             if self._cancel is cancel:
-                self.playing = None
+                self.playing = self.driving = None
 
     def stop(self):
         self._cancel.set()
         thread, self._thread = self._thread, None
         if thread is not None and thread is not threading.current_thread():
-            thread.join(timeout=2)
-        self.playing = None
+            thread.join(timeout=5)
+        self.playing = self.driving = None
 
     def close(self):
         """Call on exit. Releasing the pin returns it to an input, which a

@@ -15,9 +15,6 @@ class SettingsScreen:
     def on_enter(self):
         pass
 
-    def on_exit(self):
-        pass
-
     def update(self):
         """Called once per frame before draw() - poll background tasks here."""
 

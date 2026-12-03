@@ -232,19 +232,6 @@ sudo -E venv/bin/python3 test_display.py    # cycles red/green/blue + text
     NetworkManager to leave it alone, hands the old one back to
     NetworkManager, restarts the capture, and rolls back to the old
     antenna if the switch fails. Saved to `settings.json`
-  - **Buzzer Test** (`settings_buzzer.py`, driver in `buzzer.py`): try a
-    buzzer module such as a YL-44 - single beep, beeps at slow / medium /
-    fast speeds, a metal-detector style demo (faster and higher), low /
-    mid / high tones, a rising-and-falling **Tone Shift**, and Stop. Wiring:
-    VCC to 3.3V (physical pin 1 or 17), I/O to GPIO18 (physical pin 12,
-    `BUZZER_PIN` in `config.py`), GND to ground (pin 14). Set **Trigger**
-    (Low: sounds when the pin is low - usual for these modules; High) and
-    **Type** (Passive: pitch can change; Active: fixed pitch); both are
-    saved to `settings.json`. If Tone Shift changes pitch the buzzer is
-    passive. Needs the system packages `python3-gpiozero python3-lgpio`
-    (visible to the venv through `--system-site-packages`). A low-trigger
-    module can beep from power-on until the app starts; add
-    `gpio=18=op,dh` to `/boot/firmware/config.txt` to prevent that
   - **Shut Down** / **Reboot**, each behind a confirm alert (a
     touchscreen mis-tap shouldn't be able to power the device off)
 - `keyboard.py` — the on-screen keyboard (letters, shift, numbers,
@@ -253,6 +240,21 @@ sudo -E venv/bin/python3 test_display.py    # cycles red/green/blue + text
 - `system.py` — wrappers around `nmcli` / `iw` / `ip` (all run as argv
   lists, never through a shell, so typed SSIDs/passwords can't inject
   commands) plus `BackgroundTask`, which runs slow calls off the UI thread
+- `buzzer_app.py` / `buzzer.py` — the **Buzzer** app, for a 3-pin buzzer
+  module such as a YL-44: single beep, slow / medium / fast beeps, a
+  metal-detector style demo (faster and higher), low / mid / high tones, a
+  rising-and-falling **Tone Shift**, **Stop**, and a **Wiring Check** that
+  holds the pin low and then high (no PWM, ignoring the settings) and reads
+  the level back. Wiring: VCC to 3.3V (physical pin 1 or 17), I/O to GPIO18
+  (physical pin 12, `BUZZER_PIN` in `config.py`), GND to ground (pin 14).
+  Set **Trigger** (Low: sounds when the pin is low; High) and **Type**
+  (Passive: pitch can change; Active: fixed pitch); both are saved to
+  `settings.json`. Needs the system packages `python3-gpiozero
+  python3-lgpio` (visible to the venv through `--system-site-packages`). A
+  low-trigger module can beep from power-on until the app starts; add
+  `gpio=18=op,dh` to `/boot/firmware/config.txt` to prevent that. To test a
+  module without any software, move its I/O wire from pin 12 to a ground
+  pin, then to 3.3V: it should sound on one of them
 - `widgets.py` — the UI toolkit every app draws with: anti-aliased
   rounded shapes, touch `Gesture` tracking (tap vs drag, fling velocity),
   the momentum-scrolling `ListView`, and the iOS components built on them

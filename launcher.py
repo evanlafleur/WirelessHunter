@@ -33,6 +33,7 @@ APPS = [
     {"id": "radar", "label": "Radar", "glyph": "radar", "top": (100, 210, 255), "bottom": (10, 110, 230),
      "maintenance": True},
     {"id": "update", "label": "Update System", "glyph": "download", "top": (190, 150, 255), "bottom": (94, 92, 230)},
+    {"id": "buzzer", "label": "Buzzer", "glyph": "speaker", "top": (255, 120, 150), "bottom": (214, 40, 90)},
     {"id": "settings", "label": "Settings", "glyph": "gear", "top": (160, 160, 166), "bottom": (92, 92, 98)},
 ]
 

@@ -27,6 +27,7 @@ from update_app import UpdateApp
 from saved_app import SavedApp
 from channel_app import ChannelApp
 from bluetooth_app import BluetoothApp
+from buzzer_app import BuzzerApp
 import updater
 from display import Display
 
@@ -50,6 +51,8 @@ def main():
             saved_app.on_enter()    # re-read the saved_devices folder
         elif app_id == "channels":
             channel_app.on_enter()
+        elif app_id == "buzzer":
+            buzzer_app.on_enter()
         elif app_id == "bluetooth":
             bluetooth_app.on_enter()    # starts scanning; it stops again when you leave
 
@@ -83,6 +86,7 @@ def main():
     saved_app = SavedApp(on_home=go_home, on_track=track_saved)
     channel_app = ChannelApp(on_home=go_home)
     bluetooth_app = BluetoothApp(on_home=go_home)
+    buzzer_app = BuzzerApp(on_home=go_home)
     display = Display()
 
     clock = pygame.time.Clock()
@@ -180,6 +184,8 @@ def main():
                         channel_app.touch_drag(lx, ly)
                     elif current_app == "bluetooth":
                         bluetooth_app.touch_drag(lx, ly)
+                    elif current_app == "buzzer":
+                        buzzer_app.touch_drag(lx, ly)
                     continue
 
                 if event.type not in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP,
@@ -235,6 +241,11 @@ def main():
                         bluetooth_app.touch_down(lx, ly)
                     else:
                         bluetooth_app.touch_up(lx, ly)
+                elif current_app == "buzzer":
+                    if is_down:
+                        buzzer_app.touch_down(lx, ly)
+                    else:
+                        buzzer_app.touch_up(lx, ly)
 
             wifi_ui.status_text = tracker.status
             wifi_ui.scan_iface = tracker.iface
@@ -263,6 +274,9 @@ def main():
             elif current_app == "bluetooth":
                 bluetooth_app.draw()
                 display.push(bluetooth_app.screen)
+            elif current_app == "buzzer":
+                buzzer_app.draw()
+                display.push(buzzer_app.screen)
 
             clock.tick(30)  # touch feels more responsive at a higher rate than the old button UI
     except KeyboardInterrupt:

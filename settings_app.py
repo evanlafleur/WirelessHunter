@@ -14,7 +14,7 @@ import config
 import system
 import theme
 from theme import (BG, CELL, CELL_PRESSED, SEPARATOR, LABEL, LABEL2, LABEL3, BLUE, GREEN, RED,
-                   ORANGE, PURPLE, MARGIN, CARD_RADIUS, font)
+                   ORANGE, MARGIN, CARD_RADIUS, font)
 from icons import draw_glyph
 from widgets import (Gesture, aa_rrect, alert_hit, draw_alert, draw_nav_bar, draw_tile,
                      nav_height, nav_left_rect, text)
@@ -22,7 +22,6 @@ from settings_base import SettingsScreen
 from settings_wifi import WifiScreen
 from settings_whitelist import WhitelistScreen
 from settings_antenna import AntennaScreen
-from settings_buzzer import BuzzerScreen
 
 W, H = config.SCREEN_SIZE
 ROW_H = 72
@@ -69,8 +68,6 @@ class MainMenu(SettingsScreen):
                      action=lambda: push(WhitelistScreen(self.app))),
                 dict(label="Scan Antenna", glyph="antenna", color=GREEN, value=scanning,
                      action=lambda: push(AntennaScreen(self.app))),
-                dict(label="Buzzer Test", glyph="speaker", color=PURPLE, value="",
-                     action=lambda: push(BuzzerScreen(self.app))),
             ],
             [
                 dict(label="Shut Down", glyph="power", color=RED, value="", chevron=False,
@@ -147,11 +144,10 @@ class SettingsApp:
 
     def pop(self):
         if len(self.stack) > 1:
-            self.stack.pop().on_exit()
+            self.stack.pop()
 
     def go_home(self):
-        while len(self.stack) > 1:
-            self.pop()
+        del self.stack[1:]
         if self.on_home:
             self.on_home()
 

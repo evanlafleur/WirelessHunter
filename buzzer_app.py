@@ -1,17 +1,17 @@
-# --- settings_buzzer.py ---
-# Settings > Buzzer Test: set up and try out the buzzer (see buzzer.py) -
-# a single beep, beeps at three speeds, a metal-detector style demo, fixed
-# tones and a rising/falling tone sweep. Leaving the screen silences it.
+# --- buzzer_app.py ---
+# "Buzzer" app: set up and try out the buzzer (see buzzer.py) - a single
+# beep, beeps at three speeds, a metal-detector style demo, fixed tones, a
+# rising/falling tone sweep, and a wiring check that holds the pin low and
+# high and reads it back. Leaving the app silences it.
 
 import pygame
 
 import buzzer
 import config
 import theme
-from theme import BLUE, FILL, LABEL, LABEL2, LABEL3, GREEN, RED, MARGIN, font
-from widgets import (draw_button, draw_nav_bar, draw_section_header, draw_segmented, nav_left_rect,
+from theme import BG, BLUE, FILL, LABEL, LABEL2, LABEL3, GREEN, ORANGE, RED, MARGIN, font
+from widgets import (Gesture, draw_button, draw_nav_bar, draw_section_header, draw_segmented, nav_left_rect,
                      segmented_index, text, wrap_text)
-from settings_base import SettingsScreen
 
 W, H = config.SCREEN_SIZE
 FULL = W - 2 * MARGIN
@@ -33,20 +33,44 @@ def buttons():
     for rect, (key, label) in zip(_row(500, 3), (("low", "Low"), ("mid", "Mid"), ("high", "High"))):
         out[key] = (rect, label)
     out["sweep"] = (_row(564)[0], "Tone Shift")
+    out["wiring"] = (_row(628)[0], "Wiring Check")
     out["stop"] = (pygame.Rect(MARGIN, H - 60 - 20, FULL, 60), "Stop")
     return out
 
 
-class BuzzerScreen(SettingsScreen):
-    def __init__(self, app, device=None):
-        super().__init__(app)
-        self.buzzer = device or buzzer.shared()
+class BuzzerApp:
+    def __init__(self, on_home=None, device=None):
+        pygame.init()
+        self.screen = pygame.Surface(config.SCREEN_SIZE)
+        self.on_home = on_home
+        self.gesture = Gesture()
+        self._device = device
+        self._checked = False       # a wiring check has been run, so its verdict can be shown
+
+    @property
+    def buzzer(self):
+        return self._device or buzzer.shared()
 
     def on_enter(self):
+        self._checked = False
         self.buzzer.open()
 
-    def on_exit(self):
+    def _leave(self):
         self.buzzer.stop()
+        if self.on_home:
+            self.on_home()
+
+    # --- touch handling ---
+    def touch_down(self, x, y):
+        self.gesture.down(x, y)
+
+    def touch_drag(self, x, y):
+        self.gesture.move(x, y)
+
+    def touch_up(self, x, y):
+        kind, _ = self.gesture.up(x, y)
+        if kind == "tap":
+            self._tap(x, y)
 
     def _run(self, key):
         b = self.buzzer
@@ -60,13 +84,15 @@ class BuzzerScreen(SettingsScreen):
             b.play(buzzer.approach(), key)
         elif key == "sweep":
             b.play(buzzer.tone_sweep(), key, sweep=True)
+        elif key == "wiring":
+            self._checked = b.play(buzzer.wiring_check(), key)
         else:
             freq = {"low": buzzer.LOW_TONE, "mid": buzzer.MID_TONE, "high": buzzer.HIGH_TONE}[key]
             b.play(buzzer.single_beep(freq, 0.7), key, sweep=True)
 
-    def tap(self, x, y):
+    def _tap(self, x, y):
         if nav_left_rect().collidepoint(x, y):
-            self.app.pop()
+            self._leave()
             return
         idx = segmented_index(TRIGGER_RECT, 2, x, y)
         if idx is not None:
@@ -81,18 +107,34 @@ class BuzzerScreen(SettingsScreen):
                 self._run(key)
                 return
 
-    def draw(self, surface):
+    def _wiring_line(self):
+        """(message, color) shown under the Wiring Check button."""
         b = self.buzzer
-        pressed = self.app.pressed
-        draw_nav_bar(surface, "Buzzer Test", left="Settings", pressed=pressed)
+        if b.playing == "wiring" and b.driving:
+            read = f"pin reads {b.reading.upper()}" if b.reading else "can't read it back"
+            return f"Driving {b.driving.upper()}  ·  {read}", ORANGE
+        if self._checked and not b.playing and b.readings:
+            if b.mismatches:
+                return "The pin didn't follow: something is holding or shorting it.", RED
+            return "The pin switched correctly. No sound? Check the module and wires.", GREEN
+        return "Silent? Run Wiring Check: it should sound on LOW or HIGH.", LABEL3
+
+    # --- drawing ---
+    def draw(self):
+        surface = self.screen
+        surface.fill(BG)
+        b = self.buzzer
+        pressed = self.gesture.pressed
+        draw_nav_bar(surface, "Buzzer", left="Home", pressed=pressed)
 
         if b.error:
             lines, color = wrap_text(font(theme.FOOTNOTE), b.error, FULL - 16)[:3], RED
         else:
             status = "Playing…" if b.playing else "Ready"
-            lines, color = [f"{status}  ·  signal on GPIO{b.pin} (physical pin 12)"], GREEN if b.playing else LABEL2
-            if b.pin != 18:
-                lines = [f"{status}  ·  signal on GPIO{b.pin}"]
+            where = f"GPIO{b.pin}" + (" (physical pin 12)" if b.pin == 18 else "")
+            lines, color = [f"{status}  ·  {where}"], GREEN if b.playing else LABEL2
+            if b.library:
+                lines.append(f"GPIO library: {b.library}")
         for i, line in enumerate(lines):
             text(surface, line, font(theme.FOOTNOTE), color, (MARGIN + 8, 76 + i * 19), "topleft")
 
@@ -110,13 +152,8 @@ class BuzzerScreen(SettingsScreen):
             elif b.playing == key:
                 draw_button(surface, rect, label, BLUE, pressed=held, size=theme.SUBHEAD + 1)
             else:
-                draw_button(surface, rect, label, FILL, pressed=held, text_color=BLUE, size=theme.SUBHEAD + 1)
+                draw_button(surface, rect, label, FILL, pressed=held,
+                            text_color=ORANGE if key == "wiring" else BLUE, size=theme.SUBHEAD + 1)
 
-        help_lines = ("If the tone changes pitch, it's passive; if it stays the same, active.",
-                      "Beeping while idle, or silent? Switch Trigger.")
-        y = 628
-        for sentence in help_lines:
-            for line in wrap_text(font(theme.CAPTION + 1), sentence, FULL - 16)[:2]:
-                text(surface, line, font(theme.CAPTION + 1), LABEL3, (W // 2, y), "midtop")
-                y += 18
-            y += 3
+        message, color = self._wiring_line()
+        text(surface, message, font(theme.CAPTION + 1), color, (W // 2, 692), "midtop")
