@@ -49,7 +49,8 @@ def _load_scan_iface():
 IFACE = _load_scan_iface()  # the scanning antenna (change it in Settings > Scan Antenna)
 NET_IFACE = "wlan0"         # onboard Pi wifi, used for internet (Settings > Wi-Fi)
 MANUF_FILE = "manuf.raw"    # OUI vendor database shipped alongside this project
-BUZZER_PIN = 18             # buzzer signal wire, BCM numbering (18 = physical pin 12)
+BUZZER_PIN = 18             # default buzzer signal pin, BCM numbering (18 = physical
+                             # pin 12); changeable in the Buzzer app
 SERVICE_NAME = "wifi-hunter"  # systemd unit restarted after an update (see wifi-hunter.service)
 GONE_AFTER_SEC = 180        # mark an AP "gone" if not seen in this many seconds
 CHANNELS_24 = [1, 6, 11]              # quick-hop set for 2.4GHz (expand as needed)

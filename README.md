@@ -246,7 +246,9 @@ sudo -E venv/bin/python3 test_display.py    # cycles red/green/blue + text
   rising-and-falling **Tone Shift**, **Stop**, and a **Wiring Check** that
   holds the pin low and then high (no PWM, ignoring the settings) and reads
   the level back. Wiring: VCC to 3.3V (physical pin 1 or 17), I/O to GPIO18
-  (physical pin 12, `BUZZER_PIN` in `config.py`), GND to ground (pin 14).
+  (physical pin 12) by default, GND to ground (pin 14). Tap the pin card
+  at the top of the app to move the signal to another GPIO (only pins free
+  in this setup are offered; the choice is saved).
   Set **Trigger** (Low: sounds when the pin is low; High) and **Type**
   (Passive: pitch can change; Active: fixed pitch); both are saved to
   `settings.json`. Needs the system packages `python3-gpiozero

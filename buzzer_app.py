@@ -9,8 +9,9 @@ import pygame
 import buzzer
 import config
 import theme
-from theme import BG, BLUE, FILL, LABEL, LABEL2, LABEL3, GREEN, ORANGE, RED, MARGIN, font
-from widgets import (Gesture, draw_button, draw_nav_bar, draw_section_header, draw_segmented, nav_left_rect,
+from theme import BG, BLUE, CELL, CELL_PRESSED, FILL, LABEL, LABEL2, LABEL3, GREEN, ORANGE, RED, MARGIN, font
+from icons import draw_glyph
+from widgets import (Gesture, aa_rrect, draw_button, draw_nav_bar, draw_section_header, draw_segmented, nav_left_rect,
                      segmented_index, text, wrap_text)
 
 W, H = config.SCREEN_SIZE
@@ -19,6 +20,15 @@ BUTTON_H = 54
 
 TRIGGER_RECT = pygame.Rect(MARGIN + 110, 144, FULL - 110, 40)
 TYPE_RECT = pygame.Rect(MARGIN + 110, 194, FULL - 110, 40)
+
+PIN_RECT = pygame.Rect(MARGIN, 72, FULL, 60)     # tap to change the pin
+PICKER_ORDER = sorted(buzzer.PINS, key=buzzer.PINS.get)   # as they sit on the header
+
+def pin_rects():
+    """{bcm pin: rect} for the picker grid."""
+    width = (FULL - 20) // 3
+    return {pin: pygame.Rect(MARGIN + (i % 3) * (width + 10), 130 + (i // 3) * 80, width, 70)
+            for i, pin in enumerate(PICKER_ORDER)}
 
 def _row(y, count=1, height=BUTTON_H, gap=10):
     width = (FULL - gap * (count - 1)) // count
@@ -46,6 +56,7 @@ class BuzzerApp:
         self.gesture = Gesture()
         self._device = device
         self._checked = False       # a wiring check has been run, so its verdict can be shown
+        self.picking = False        # showing the pin picker
 
     @property
     def buzzer(self):
@@ -53,6 +64,7 @@ class BuzzerApp:
 
     def on_enter(self):
         self._checked = False
+        self.picking = False
         self.buzzer.open()
 
     def _leave(self):
@@ -91,8 +103,15 @@ class BuzzerApp:
             b.play(buzzer.single_beep(freq, 0.7), key, sweep=True)
 
     def _tap(self, x, y):
+        if self.picking:
+            self._tap_picker(x, y)
+            return
         if nav_left_rect().collidepoint(x, y):
             self._leave()
+            return
+        if PIN_RECT.collidepoint(x, y):
+            self.buzzer.stop()
+            self.picking = True
             return
         idx = segmented_index(TRIGGER_RECT, 2, x, y)
         if idx is not None:
@@ -106,6 +125,37 @@ class BuzzerApp:
             if rect.collidepoint(x, y):
                 self._run(key)
                 return
+
+    def _tap_picker(self, x, y):
+        if nav_left_rect().collidepoint(x, y):
+            self.picking = False
+            return
+        for pin, rect in pin_rects().items():
+            if rect.collidepoint(x, y):
+                self.buzzer.set_pin(pin)
+                self._checked = False
+                self.picking = False
+                return
+
+    def _draw_picker(self, surface):
+        b = self.buzzer
+        pressed = self.gesture.pressed
+        draw_nav_bar(surface, "Signal Pin", left="Buzzer", pressed=pressed)
+        text(surface, "Pick the pin your buzzer's I/O wire is on.", font(theme.FOOTNOTE + 1), LABEL2,
+             (W // 2, 88), "midtop")
+        for pin, rect in pin_rects().items():
+            selected = pin == b.pin
+            held = bool(pressed and rect.collidepoint(pressed))
+            aa_rrect(surface, rect, BLUE if selected else (CELL_PRESSED if held else CELL), 12)
+            text(surface, f"Pin {buzzer.PINS[pin]}", font(theme.BODY, "semibold"), LABEL,
+                 (rect.centerx, rect.y + 24), "center")
+            text(surface, f"GPIO{pin}", font(theme.FOOTNOTE), LABEL if selected else LABEL2,
+                 (rect.centerx, rect.y + 49), "center")
+        notes = ("Big numbers are the physical header pins.",
+                 "To stop a boot-time beep (low trigger), add to config.txt:",
+                 f"gpio={b.pin}=op,dh")
+        for i, line in enumerate(notes):
+            text(surface, line, font(theme.FOOTNOTE), LABEL3 if i < 2 else LABEL2, (W // 2, 632 + i * 24), "midtop")
 
     def _wiring_line(self):
         """(message, color) shown under the Wiring Check button."""
@@ -125,18 +175,25 @@ class BuzzerApp:
         surface.fill(BG)
         b = self.buzzer
         pressed = self.gesture.pressed
+        if self.picking:
+            self._draw_picker(surface)
+            return
         draw_nav_bar(surface, "Buzzer", left="Home", pressed=pressed)
 
-        if b.error:
-            lines, color = wrap_text(font(theme.FOOTNOTE), b.error, FULL - 16)[:3], RED
+        # pin card: shows where the signal wire should be, tap to change it
+        aa_rrect(surface, PIN_RECT, CELL_PRESSED if pressed and PIN_RECT.collidepoint(pressed) else CELL, 12)
+        physical = f"  ·  physical pin {buzzer.PINS[b.pin]}" if b.pin in buzzer.PINS else ""
+        text(surface, f"GPIO{b.pin}{physical}", font(theme.SUBHEAD, "semibold"), LABEL,
+             (PIN_RECT.x + 14, PIN_RECT.y + 18), "midleft")
+        if not b.error:
+            status = ("Playing…" if b.playing else "Ready") + (f"  ·  {b.library}" if b.library else "")
+            text(surface, status, font(theme.FOOTNOTE), GREEN if b.playing else LABEL2,
+                 (PIN_RECT.x + 14, PIN_RECT.y + 42), "midleft")
         else:
-            status = "Playing…" if b.playing else "Ready"
-            where = f"GPIO{b.pin}" + (" (physical pin 12)" if b.pin == 18 else "")
-            lines, color = [f"{status}  ·  {where}"], GREEN if b.playing else LABEL2
-            if b.library:
-                lines.append(f"GPIO library: {b.library}")
-        for i, line in enumerate(lines):
-            text(surface, line, font(theme.FOOTNOTE), color, (MARGIN + 8, 76 + i * 19), "topleft")
+            text(surface, "Can't use this pin - details below", font(theme.FOOTNOTE), RED,
+                 (PIN_RECT.x + 14, PIN_RECT.y + 42), "midleft")
+        text(surface, "Change", font(theme.FOOTNOTE + 1), BLUE, (PIN_RECT.right - 34, PIN_RECT.centery), "midright")
+        draw_glyph(surface, "chevron_right", (PIN_RECT.right - 18, PIN_RECT.centery), 16, BLUE)
 
         text(surface, "Trigger", font(theme.SUBHEAD), LABEL, (MARGIN + 8, TRIGGER_RECT.centery), "midleft")
         draw_segmented(surface, TRIGGER_RECT, ["Low", "High"], 0 if b.active_low else 1)
@@ -155,5 +212,9 @@ class BuzzerApp:
                 draw_button(surface, rect, label, FILL, pressed=held,
                             text_color=ORANGE if key == "wiring" else BLUE, size=theme.SUBHEAD + 1)
 
-        message, color = self._wiring_line()
-        text(surface, message, font(theme.CAPTION + 1), color, (W // 2, 692), "midtop")
+        if b.error:     # takes the wiring line's place and the gap above Stop
+            for i, line in enumerate(wrap_text(font(theme.CAPTION), b.error, FULL)[:2]):
+                text(surface, line, font(theme.CAPTION), RED, (W // 2, 686 + i * 16), "midtop")
+        else:
+            message, color = self._wiring_line()
+            text(surface, message, font(theme.CAPTION + 1), color, (W // 2, 692), "midtop")

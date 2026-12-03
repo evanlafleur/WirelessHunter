@@ -24,6 +24,16 @@ SPEEDS = {"slow": 0.6, "medium": 0.25, "fast": 0.07}   # gap between beeps, seco
 BEEP_LEN = 0.07
 LOW, HIGH = "low", "high"      # raw pin levels, whatever the trigger setting
 
+# Pins offered in the app: BCM number -> physical header pin. Left out are
+# the ones with another job here: 0/1 (HAT ID), 2/3 (I2C), 7-11 (SPI) and
+# 14/15 (serial console).
+PINS = {4: 7, 17: 11, 18: 12, 27: 13, 22: 15, 23: 16, 24: 18, 25: 22, 5: 29,
+        6: 31, 12: 32, 13: 33, 19: 35, 16: 36, 26: 37, 20: 38, 21: 40}
+
+def _saved_pin():
+    pin = config.get_setting("buzzer_pin", config.BUZZER_PIN)
+    return pin if isinstance(pin, int) and pin in PINS else config.BUZZER_PIN
+
 # ---------------------------------------------------------------- patterns
 
 def single_beep(freq=DEFAULT_TONE, length=0.2):
@@ -66,7 +76,7 @@ def _make_device(pin, active_low):
 
 class Buzzer:
     def __init__(self, pin=None, device_factory=_make_device):
-        self.pin = config.BUZZER_PIN if pin is None else pin
+        self.pin = _saved_pin() if pin is None else pin
         self._factory = device_factory
         self.active_low = bool(config.get_setting("buzzer_active_low", True))
         self.passive = bool(config.get_setting("buzzer_passive", True))
@@ -125,6 +135,26 @@ class Buzzer:
             try:
                 config.save_setting("buzzer_active_low", self.active_low)
                 config.save_setting("buzzer_passive", self.passive)
+            except OSError as e:
+                self.error = f"Couldn't save the choice: {e}"
+                return False
+            return self.open()
+
+    def set_pin(self, pin):
+        """Moves the buzzer signal to another GPIO (BCM number), saves the
+        choice and opens it. The old pin is left at the quiet level, so a
+        buzzer whose wire hasn't been moved yet stays silent."""
+        if pin not in PINS:
+            return False
+        if pin == self.pin:
+            return self.open()
+        self.close()
+        with self._lock:
+            self.pin = pin
+            self.driving = self.reading = None
+            self.mismatches = self.readings = 0
+            try:
+                config.save_setting("buzzer_pin", pin)
             except OSError as e:
                 self.error = f"Couldn't save the choice: {e}"
                 return False
