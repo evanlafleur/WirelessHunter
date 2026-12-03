@@ -7,8 +7,6 @@
 
 import struct
 
-from scapy.all import Dot11Beacon, Dot11ProbeResp, RadioTap
-
 AKM_OUI = b"\x00\x0f\xac"
 WIFI_OUI = b"\x00\x50\xf2"
 
@@ -78,16 +76,13 @@ def elements(data):
         yield eid, bytes(body)
         pos += 2 + length
 
-def parse(pkt):
+def parse(body, freq=None):
     """-> dict(ssid, channel, band, security, standard, country, interval, wps).
-    Fields the frame doesn't carry are None (wps is a bool).
-
-    Reads the frame's raw bytes (12-byte fixed header - timestamp, beacon
-    interval, capabilities - then TLV elements) rather than scapy's
-    dissected fields: scapy's element classes and flag ordering differ
-    between versions, the 802.11 wire format doesn't."""
-    layer = pkt.getlayer(Dot11Beacon) or pkt.getlayer(Dot11ProbeResp)
-    raw = bytes(layer) if layer is not None else b""
+    `body` is a beacon / probe-response frame body: the 12-byte fixed header
+    (timestamp, beacon interval, capabilities) then TLV elements. `freq` is
+    the receive frequency in MHz, if known. Fields the frame doesn't carry
+    are None (wps is a bool)."""
+    raw = bytes(body)
     interval = capabilities = None
     if len(raw) >= 12:
         interval, capabilities = struct.unpack_from("<HH", raw, 8)
@@ -125,8 +120,8 @@ def parse(pkt):
 
     if channel is None:
         channel = ht_channel
-    if channel is None and pkt.haslayer(RadioTap):
-        channel = freq_to_channel(getattr(pkt[RadioTap], "ChannelFrequency", None))
+    if channel is None:
+        channel = freq_to_channel(freq)
     band = None if channel is None else ("2.4G" if channel <= 14 else "5G")
 
     privacy = bool(capabilities and capabilities & 0x0010)
@@ -138,7 +133,7 @@ def parse(pkt):
         "ssid": ssid,
         "channel": channel,
         "band": band,
-        "security": security_label(akms, wpa1, privacy, rsn_seen) if layer is not None else None,
+        "security": security_label(akms, wpa1, privacy, rsn_seen) if capabilities is not None else None,
         "standard": standard,
         "country": country,
         "interval": round(interval * 1.024) if interval else None,

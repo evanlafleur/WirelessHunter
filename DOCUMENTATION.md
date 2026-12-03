@@ -1,6 +1,6 @@
 # WiFi Hunter — Complete Documentation
 
-Describes version **1.8.0**. For a shorter overview see `README.md`.
+Describes version **1.8.1**. For a shorter overview see `README.md`.
 
 ## Contents
 
@@ -109,8 +109,8 @@ The repository is private, so the user who clones it needs git credentials
 (SSH key or credential helper). `--system-site-packages` is required: it
 lets the app use the system's SDL and GPIO libraries.
 
-Python dependencies: `scapy` (capture), `pygame` (drawing and touch),
-`bleak` (Bluetooth).
+Python dependencies: `pygame` (drawing and touch), `bleak` (Bluetooth).
+Wi-Fi capture uses a raw Linux socket and needs no library.
 
 ### 3.6 Run by hand
 
@@ -182,8 +182,9 @@ and three buttons:
 | Track Signal | Opens tracking (needs a known channel) |
 
 **Tracking screen.** Channel hopping stops and the adapter stays on the
-target's channel. Shows current signal, a gauge with a peak marker, and a
-trend graph. Readings refresh every 2.5 seconds.
+target's channel. Shows current signal, beacons heard per second, a gauge
+with a peak marker, and a trend graph of about the last 10 seconds. The
+readings are live: the median of the last 0.6 seconds of beacons.
 
 How to read signal strength: values are negative, and closer to zero is
 stronger.
@@ -195,9 +196,10 @@ stronger.
 | -68 to -80 | Weak | Orange |
 | below -80 | Barely there | Red |
 
-**Beeping.** With the **Beep** switch (top right) on and a buzzer fitted,
+**Beeping** (off by default). With the **Beep** switch (top right) on and a
+buzzer fitted,
 the buzzer works like a metal detector: beeps speed up as the signal gets
-stronger (full rate at -35 dBm, slowest at -90) and tick every 2 seconds if
+stronger (full rate at -35 dBm, slowest at -90) and tick every 1.5 seconds if
 the target hasn't been heard for 3 seconds. It follows each new beacon, not
 the screen refresh. The switch setting is remembered; leaving the screen
 stops the sound. Choose the tone in the Buzzer app.
@@ -328,7 +330,7 @@ by hand take effect after a restart; edits made in the app apply at once.
 | `buzzer_pin` | Buzzer (GPIO number) | `18` |
 | `buzzer_active_low` | Buzzer > Trigger | `true` |
 | `buzzer_passive` | Buzzer > Type | `true` |
-| `track_beep` | Beep switch on tracking screens, or Buzzer > Tracking Sound | `true` |
+| `tracking_beep` | Beep switch on tracking screens, or Buzzer > Tracking Sound | `false` |
 | `track_tone` | Buzzer > Tracking Sound | `"rising"` |
 
 ### 5.3 `config.py` — defaults and tuning
@@ -385,6 +387,8 @@ owner so you can edit them.
   capturing. It waits up to 60 seconds for the adapter to appear.
 - **Channel hopping.** The adapter steps through the configured channels.
   Tracking locks it to one. There is one radio, so only one lock at a time.
+- **Capture.** A kernel packet filter passes only beacons and probe
+  responses to the app, so a busy channel doesn't back up.
 - **Beacon parsing.** Name, channel, security (Open, WEP, WPA variants,
   WPA3, Enterprise, OWE), Wi-Fi generation, country, beacon interval and
   WPS are read from each frame.
@@ -404,7 +408,7 @@ owner so you can edit them.
 | `display.py` | Window, rotation, touch mapping |
 | `theme.py`, `widgets.py`, `icons.py`, `keyboard.py` | Look, controls, icons, on-screen keyboard |
 | `launcher.py` | Home screen |
-| `sniffer.py`, `beacon.py` | Capture and frame parsing |
+| `capture.py`, `sniffer.py`, `beacon.py` | Raw capture, network table, frame parsing |
 | `oui.py`, `apgroup.py` | Manufacturer lookup, grouping a router's addresses |
 | `hiding.py`, `whitelist.py` | Hide mode and the whitelist |
 | `ui.py` | WiFi Scanner |

@@ -7,16 +7,20 @@ import statistics
 import time
 import threading
 from collections import deque
-from scapy.all import AsyncSniffer, Dot11, Dot11Beacon, Dot11ProbeResp, RadioTap
 
 import beacon
+import capture
 import config
 import system
 from apgroup import inherit_vendors
 from oui import OuiLookup
 
-LOST_SEC = 3.0     # no beacon for this long = not currently heard (while tracking)
-HISTORY_LEN = 40   # ~ last 40 readings for the tracking screen's mini-graph
+LOST_SEC = 3.0       # no beacon for this long = not currently heard (while tracking)
+LIVE_WINDOW = 0.6    # the "live" reading is the median of beacons this recent
+HISTORY_LEN = 40     # points on the tracking screen's trend graph
+HISTORY_GAP = 0.25   # at most one graph point this often, so it spans ~10 s
+REPARSE_SEC = 1.0    # a known network's details are re-read this often; other beacons only update signal
+RETUNE_SEC = 10.0    # while locked, re-assert the channel this often
 
 class Tracker:
     def __init__(self, iface, manuf_path):
@@ -24,18 +28,26 @@ class Tracker:
         self.oui = OuiLookup(manuf_path, background=True)   # 3 MB database: don't delay startup
         self.lock = threading.Lock()
         self.networks = {}   # bssid -> dict(ssid, vendor, band, channel, rssi, last_seen)
-        self.history = {}    # bssid -> deque of recent rssi readings
+        self.history = {}    # bssid -> deque of rssi readings for the trend graph
+        self._recent = {}    # bssid -> deque of (time, rssi), every beacon
+        self._graphed = {}   # bssid -> when the last trend point was added
+        self._parsed = {}    # bssid -> when its details were last parsed
+        self._tune_lock = threading.Lock()
         self._stop = False
         self._locked_channel = None   # set to a channel number to stop hopping
         self.status = "starting..."   # shown on the list screen while it's empty
-        self._sniffer = None          # scapy AsyncSniffer, None when not capturing
+        self._sniffer = None          # capture.Capture, None when not capturing
         self._ctl_lock = threading.Lock()   # serializes start/switch of capture
         self._hop_paused = False
 
+    def _tune(self, channel):
+        os.system(f"iw dev {self.iface} set channel {channel} > /dev/null 2>&1")
+
     def lock_channel(self, channel):
         """Stop hopping and sit on one channel - use while tracking a target."""
-        self._locked_channel = channel
-        os.system(f"iw dev {self.iface} set channel {channel} > /dev/null 2>&1")
+        with self._tune_lock:
+            self._locked_channel = channel
+            self._tune(channel)
 
     def unlock_channel(self):
         """Resume normal channel hopping."""
@@ -46,79 +58,97 @@ class Tracker:
         all_channels = [(c, "2.4G") for c in config.CHANNELS_24] + \
                        [(c, "5G") for c in config.CHANNELS_5]
         i = 0
+        tuned_at = 0.0
         while not self._stop:
             if self._sniffer is None or self._hop_paused:
                 time.sleep(0.2)
                 continue
-            if self._locked_channel is not None:
-                # stay put; just re-assert the channel occasionally in case
-                # the driver drifts, then sleep without advancing the hop index
-                os.system(f"iw dev {self.iface} set channel {self._locked_channel} > /dev/null 2>&1")
-                time.sleep(config.HOP_INTERVAL_SEC)
-                continue
-            ch, band = all_channels[i % len(all_channels)]
-            os.system(f"iw dev {self.iface} set channel {ch} > /dev/null 2>&1")
+            with self._tune_lock:
+                if self._locked_channel is not None:
+                    # retuning interrupts reception on some drivers, so only
+                    # re-assert the locked channel now and then
+                    if time.monotonic() - tuned_at >= RETUNE_SEC:
+                        self._tune(self._locked_channel)
+                        tuned_at = time.monotonic()
+                else:
+                    self._tune(all_channels[i % len(all_channels)][0])
+                    tuned_at = time.monotonic()
+                    i += 1
             time.sleep(config.HOP_INTERVAL_SEC)
-            i += 1
 
     # ---- packet handling ----
-    def _handle(self, pkt):
-        if not pkt.haslayer(Dot11):
+    def _handle(self, data):
+        """One captured frame (radiotap header + 802.11). Runs for every
+        beacon heard, so the common case does very little work."""
+        radio = capture.parse_radiotap(data)
+        if radio is None:
             return
-        if not (pkt.haslayer(Dot11Beacon) or pkt.haslayer(Dot11ProbeResp)):
+        offset, rssi, freq, flags = radio
+        if flags & 0x40:                        # failed checksum: contents can't be trusted
             return
-
-        bssid = pkt[Dot11].addr3
-        if not bssid:
+        frame = data[offset:len(data) - 4] if flags & 0x10 else data[offset:]
+        if len(frame) < 36 or frame[0] not in (capture.BEACON, capture.PROBE_RESPONSE):
             return
-
-        info = beacon.parse(pkt)
-        try:
-            rssi = pkt[RadioTap].dBm_AntSignal
-        except Exception:
-            rssi = None
-
-        vendor = self.oui.lookup(bssid)
+        bssid = "%02x:%02x:%02x:%02x:%02x:%02x" % tuple(frame[16:22])
         now = time.time()
 
-        with self.lock:
-            entry = self.networks.get(bssid, {})
-            entry.update({
-                "bssid": bssid,
-                "ssid": info["ssid"],   # None => hidden
-                "vendor": vendor,
-                "rssi": rssi if rssi is not None else entry.get("rssi"),
-                "last_seen": now,
-                "first_seen": entry.get("first_seen", now),
-                "beacons": entry.get("beacons", 0) + 1,
-                "wps": entry.get("wps", False) or info["wps"],
-            })
-            # keep what we already knew when this particular frame doesn't carry a field
-            for key in ("channel", "band", "security", "standard", "country", "interval"):
-                value = info[key]
-                if value is None:
-                    continue
-                if key == "security" and value in ("Open", "WEP") and entry.get("security") not in (None, "Open", "WEP"):
-                    continue   # a frame that merely lacks the RSN element isn't evidence the AP dropped its encryption
-                entry[key] = value
-            entry.setdefault("band", "5G")
-            if rssi is not None:
-                entry["rssi_max"] = max(entry.get("rssi_max", rssi), rssi)
-            self.networks[bssid] = entry
+        known = self.networks.get(bssid)
+        info = None
+        if (known is None or now - self._parsed.get(bssid, 0) >= REPARSE_SEC
+                or (frame[0] == capture.PROBE_RESPONSE and not known.get("ssid"))):
+            header = 28 if frame[1] & 0x80 else 24      # +4 when an HT control field is present
+            info = beacon.parse(frame[header:], freq)
+            vendor = self.oui.lookup(bssid)
 
-            if rssi is not None:
-                hist = self.history.setdefault(bssid, deque(maxlen=HISTORY_LEN))
-                hist.append(rssi)
-
-    def live(self, bssid, within=LOST_SEC):
-        """The target's signal right now (median of the last few beacons),
-        or None if it hasn't been heard in the last `within` seconds."""
         with self.lock:
             entry = self.networks.get(bssid)
-            if entry is None or time.time() - entry["last_seen"] > within:
+            if entry is None:
+                if info is None:
+                    return                      # cleared (antenna switch) between the check and here
+                entry = self.networks[bssid] = {"bssid": bssid, "ssid": None, "vendor": "", "rssi": None,
+                                                "first_seen": now, "beacons": 0, "wps": False, "band": "5G",
+                                                "channel": None}
+            entry["last_seen"] = now
+            entry["beacons"] += 1
+            if info is not None:
+                self._parsed[bssid] = now
+                entry["vendor"] = vendor
+                entry["ssid"] = info["ssid"] or entry["ssid"]   # a nameless beacon doesn't erase a name a probe revealed
+                entry["wps"] = entry["wps"] or info["wps"]
+                # keep what we already knew when this particular frame doesn't carry a field
+                for key in ("channel", "band", "security", "standard", "country", "interval"):
+                    value = info[key]
+                    if value is None:
+                        continue
+                    if key == "security" and value in ("Open", "WEP") and entry.get("security") not in (None, "Open", "WEP"):
+                        continue   # a frame that merely lacks the RSN element isn't evidence the AP dropped its encryption
+                    entry[key] = value
+            if rssi is not None:
+                entry["rssi"] = rssi
+                entry["rssi_max"] = max(entry.get("rssi_max", rssi), rssi)
+                self._recent.setdefault(bssid, deque(maxlen=60)).append((now, rssi))
+                if now - self._graphed.get(bssid, 0) >= HISTORY_GAP:
+                    self._graphed[bssid] = now
+                    self.history.setdefault(bssid, deque(maxlen=HISTORY_LEN)).append(rssi)
+
+    def live(self, bssid, within=LOST_SEC):
+        """The target's signal right now: the median of the last fraction of
+        a second of beacons (or the latest one, if they're sparse). None if it
+        hasn't been heard in the last `within` seconds."""
+        now = time.time()
+        with self.lock:
+            entry = self.networks.get(bssid)
+            if entry is None or now - entry["last_seen"] > within:
                 return None
-            recent = list(self.history.get(bssid, ()))[-5:]
-        return int(statistics.median(recent)) if recent else entry.get("rssi")
+            window = [r for t, r in self._recent.get(bssid, ()) if now - t <= LIVE_WINDOW]
+            latest = entry.get("rssi")
+        return int(statistics.median(window)) if window else latest
+
+    def rate(self, bssid, over=2.0):
+        """Beacons per second heard from this network lately."""
+        now = time.time()
+        with self.lock:
+            return sum(1 for t, _ in self._recent.get(bssid, ()) if now - t <= over) / over
 
     def get_history(self, bssid):
         with self.lock:
@@ -150,7 +180,7 @@ class Tracker:
     def _begin_capture(self, iface):
         """Starts sniffing on an interface that's already in monitor mode.
         Returns True on success; sets self.status either way."""
-        sniffer = AsyncSniffer(iface=iface, prn=self._handle, store=False)
+        sniffer = capture.Capture(iface, self._handle)
         sniffer.start()
         time.sleep(1.0)  # give it a moment to open the socket (or fail)
         exc = getattr(sniffer, "exception", None)
@@ -192,6 +222,9 @@ class Tracker:
                 with self.lock:
                     self.networks.clear()
                     self.history.clear()
+                    self._recent.clear()
+                    self._graphed.clear()
+                    self._parsed.clear()
                 self.iface = new_iface
                 if not self._begin_capture(new_iface):
                     return False, self.status

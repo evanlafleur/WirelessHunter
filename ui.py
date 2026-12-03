@@ -69,7 +69,9 @@ class UI:
         self.on_home = on_home                 # callback(), list screen only
         self.status_text = ""                  # capture status, shown while the list is empty
         self.scan_iface = ""                   # recorded with saved devices
-        self.live_signal = None                # fn(bssid) -> rssi right now or None; drives the beeps
+        self.live_signal = None                # fn(bssid) -> rssi right now or None (tracking screen + beeps)
+        self.live_history = None               # fn(bssid) -> recent readings for the trend graph
+        self.live_rate = None                  # fn(bssid) -> beacons per second
         self._buzzer = None
         self._count = 0                        # rows in the list as of the last draw
         self.keyboard = TextInput()            # note entry when saving a device
@@ -341,14 +343,23 @@ class UI:
         text(s, f"Channel {n['channel']}  ·  {band_label(n['band'])}", font(theme.FOOTNOTE), LABEL2,
              (W // 2, 126), "midtop")
 
-        rssi = n["rssi"]
+        rssi = now_rssi                 # live, not the screen's slower network snapshot
         if rssi is not None and (self.peak_rssi is None or rssi > self.peak_rssi):
             self.peak_rssi = rssi
         _, color = signal_level(rssi)
+        if self.live_history is not None:
+            history = self.live_history(self.selected)
 
         text(s, str(rssi) if rssi is not None else "--", font(104, "bold"), color, (W // 2, 232), "center")
-        text(s, "Searching for this device…" if searching else "dBm", font(theme.SUBHEAD, "medium"), LABEL2,
-             (W // 2, 304), "center")
+        if searching:
+            caption = "Searching for this device…"
+        elif rssi is None:
+            caption = "No signal right now"
+        elif self.live_rate is not None:
+            caption = f"dBm  ·  {self.live_rate(self.selected):.0f} beacons/s"
+        else:
+            caption = "dBm"
+        text(s, caption, font(theme.SUBHEAD, "medium"), LABEL2, (W // 2, 304), "center")
 
         # capsule gauge with a peak-hold tick
         gx, gw, gy = MARGIN + 12, W - 2 * MARGIN - 24, 350

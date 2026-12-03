@@ -250,6 +250,8 @@ def main():
             wifi_ui.status_text = tracker.status
             wifi_ui.scan_iface = tracker.iface
             wifi_ui.live_signal = tracker.live
+            wifi_ui.live_history = tracker.get_history
+            wifi_ui.live_rate = tracker.rate
 
             if current_app == "home":
                 launcher.draw()

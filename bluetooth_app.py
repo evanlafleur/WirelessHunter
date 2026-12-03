@@ -27,6 +27,7 @@ W, H = config.SCREEN_SIZE
 ROW_H = 80
 BUTTON_H = 60
 POLL_SEC = 0.5
+TRACK_POLL_SEC = 0.15
 HEARD_SEC = 5          # beeps fall back to the slow "searching" tick after this long unheard
 FILTERS = [("all", "All"), ("trackers", "Trackers")]
 SEG_RECT = pygame.Rect(MARGIN, nav_height(large=True) + 10, W - 2 * MARGIN, 36)
@@ -49,7 +50,7 @@ def ble_level(rssi):
 
 def smoothed(history, fallback=None):
     """Median of the last few readings: BLE RSSI jumps around by 10 dB between adverts."""
-    return int(statistics.median(history[-5:])) if history else fallback
+    return int(statistics.median(history[-3:])) if history else fallback
 
 def age_text(seconds):
     if seconds < 3:
@@ -104,7 +105,7 @@ class BluetoothApp:
 
     def _poll(self):
         now = time.monotonic()
-        if now - self._polled_at >= POLL_SEC:
+        if now - self._polled_at >= (TRACK_POLL_SEC if self.tracking else POLL_SEC):
             self._polled_at = now
             self.devices = self.scanner.snapshot()
 

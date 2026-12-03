@@ -276,7 +276,9 @@ sudo -E venv/bin/python3 test_display.py    # cycles red/green/blue + text
   (navigation bar, toolbar, filled buttons, switch, alerts, spinner HUD).
   Tap targets come from plain geometry functions so drawing and
   hit-testing can't drift apart
-- `sniffer.py` — Scapy-based beacon/probe-response capture, hops across a
+- `capture.py` — raw monitor-mode socket with a kernel filter that passes
+  only beacons and probe responses, plus a small radiotap reader
+- `sniffer.py` — builds the network table from those frames, hops across a
   channel list covering both 2.4G and 5G, tracks per BSSID: last/first seen,
   beacon count, current and peak RSSI, and the fields below
 - `beacon.py` — parses a frame's raw bytes for: SSID (zero-byte "hidden"

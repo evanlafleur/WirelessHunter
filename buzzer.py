@@ -38,7 +38,7 @@ TRACK_TONES = [("rising", "Rising pitch", "higher as you get closer"),
                ("2000", "Medium", "2000 Hz"), ("2700", "High", "2700 Hz"),
                ("3500", "Very high", "3500 Hz")]
 TRACK_STALE = 1.5     # stop if no screen has fed a reading for this long
-LOST_GAP = 2.0        # slow tick while the target isn't being heard
+LOST_GAP = 1.5        # slow tick while the target isn't being heard
 SLICE = 0.03          # the gap is re-evaluated this often, so a stronger reading takes effect at once
 
 def _saved_tone():
@@ -191,7 +191,7 @@ class Buzzer:
         self._factory = device_factory
         self.active_low = bool(config.get_setting("buzzer_active_low", True))
         self.passive = bool(config.get_setting("buzzer_passive", True))
-        self.track_enabled = bool(config.get_setting("track_beep", True))
+        self.track_enabled = bool(config.get_setting("tracking_beep", False))
         self.track_tone = _saved_tone()
         self._feed = (None, 0.0)     # (signal level or None, when) from the tracking screen
         self._retry_at = 0.0
@@ -308,10 +308,13 @@ class Buzzer:
 
     def _run(self, pattern, cancel, sweep):
         try:
+            last = 0
             for freq, seconds in pattern:
                 if cancel.is_set():
                     break
-                self._sound(freq, sweep)
+                if freq is not None or last is not None:   # don't rewrite the pin all through a silence
+                    self._sound(freq, sweep)
+                last = freq
                 if freq in (LOW, HIGH):
                     self.driving = freq
                     self.reading = read_level(self.pin)
@@ -341,7 +344,7 @@ class Buzzer:
         if tone is not None and any(tone == key for key, _, _ in TRACK_TONES):
             self.track_tone = tone
         try:
-            config.save_setting("track_beep", self.track_enabled)
+            config.save_setting("tracking_beep", self.track_enabled)
             config.save_setting("track_tone", self.track_tone)
         except OSError as e:
             self.error = f"Couldn't save the choice: {e}"
@@ -372,7 +375,7 @@ class Buzzer:
         fresh = lambda: time.monotonic() - self._feed[1] < TRACK_STALE
         while fresh():
             level = self._feed[0]
-            yield beep_freq(self.track_tone, level or 0), BEEP_LEN if level is not None else 0.03
+            yield beep_freq(self.track_tone, level or 0), BEEP_LEN
             started = time.monotonic()
             while fresh():
                 level = self._feed[0]
