@@ -185,7 +185,7 @@ class TextInput:
                 fill = KEY_PRESSED
             elif is_held:
                 fill = tuple(min(255, c + 36) for c in fill)
-            aa_rrect(surface, rect.move(0, 2), (0, 0, 0, 140), 8)
+            aa_rrect(surface, rect.move(0, 2), (13, 13, 14), 8)
             aa_rrect(surface, rect, fill, 8)
             if action == "SHIFT":
                 draw_glyph(surface, "shift_fill" if self.shift else "shift", rect.center, 28, fg)

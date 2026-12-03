@@ -88,6 +88,7 @@ def main():
     bluetooth_app = BluetoothApp(on_home=go_home)
     buzzer_app = BuzzerApp(on_home=go_home)
     display = Display()
+    pygame.mixer.quit()     # unused (the buzzer is on GPIO), and its audio thread wastes CPU on the Pi
 
     clock = pygame.time.Clock()
     networks = wifi_ui.visible_networks(tracker.snapshot())
@@ -99,6 +100,7 @@ def main():
     radar_last_refresh = time.monotonic()
     radar_was_active = False
     channel_last_refresh = float("-inf")
+    touched_at = time.monotonic()
 
     # A touchscreen normally reports every touch twice - as FINGER* events
     # and as synthesized MOUSE* events. Handling both would apply each drag
@@ -153,6 +155,9 @@ def main():
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     return
+                if event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION,
+                                  pygame.FINGERDOWN, pygame.FINGERUP, pygame.FINGERMOTION):
+                    touched_at = time.monotonic()
                 if event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION):
                     mouse_events_seen = True
                 elif mouse_events_seen and event.type in (pygame.FINGERDOWN, pygame.FINGERUP, pygame.FINGERMOTION):
@@ -281,7 +286,8 @@ def main():
                 buzzer_app.draw()
                 display.push(buzzer_app.screen)
 
-            clock.tick(30)  # touch feels more responsive at a higher rate than the old button UI
+            # smooth while being used (and while a flick coasts), easy on the CPU otherwise
+            clock.tick(30 if time.monotonic() - touched_at < 3 else 12)
     except KeyboardInterrupt:
         pass
     finally:

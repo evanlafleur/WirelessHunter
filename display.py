@@ -17,8 +17,13 @@ class Display:
     def __init__(self):
         self.window = pygame.display.set_mode(config.PHYSICAL_SIZE)
         pygame.mouse.set_visible(False)
+        self._shown = None
 
     def push(self, logical_surface):
+        pixels = logical_surface.get_buffer().raw
+        if pixels == self._shown:
+            return          # rotating and flipping costs ~25 ms on the Pi: skip it
+        self._shown = pixels
         rotated = pygame.transform.rotate(logical_surface, config.SCREEN_ROTATE)
         self.window.blit(rotated, (0, 0))
         pygame.display.flip()

@@ -1,4 +1,4 @@
-# WiFi Hunter — Pi 3B+ + Alfa AWUS036ACH + Hosyond 7" DSI Touchscreen
+# WiFi Hunter — Pi 3 + Alfa AWUS036ACH + Hosyond 7" DSI Touchscreen
 
 Launches into a phone-style home screen with app icons. Currently:
 **WiFi Scanner** (tracks SSIDs/BSSIDs/manufacturers, live list + detail +

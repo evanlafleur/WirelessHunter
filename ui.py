@@ -23,7 +23,7 @@ from theme import (BG, CELL, LABEL, LABEL2, LABEL3, BLUE, GREEN, RED, MARGIN, CA
                    SEPARATOR, font)
 from icons import draw_glyph
 from widgets import (Gesture, ListView, aa_rrect, band_label, draw_button, draw_cell, draw_nav_bar, draw_sound_switch, draw_switch,
-                     draw_toast, fit_text, nav_height, nav_left_rect, signal_level, sound_hit_rect, switch_rect, text)
+                     draw_toast, fit_text, nav_height, nav_left_rect, signal_level, sound_hit_rect, switch_rect, text, text_width)
 
 W, H = config.SCREEN_SIZE
 ROW_H = 80
@@ -35,7 +35,7 @@ def row_detail(network, max_width):
     fnt = font(theme.FOOTNOTE)
     bssid, vendor = network["bssid"], network.get("vendor") or ""
     sep = "  ·  "
-    room = max_width - fnt.size(bssid + sep)[0]
+    room = max_width - text_width(fnt, bssid + sep)
     if not vendor or room < 60:
         return bssid
     return fit_text(fnt, vendor, room) + sep + bssid

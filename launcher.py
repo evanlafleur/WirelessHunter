@@ -61,6 +61,7 @@ class Launcher:
         self.tracker = tracker
         self.gesture = Gesture()
         self.alert = None   # (title, message) while a maintenance alert is up
+        self._layer = None
 
     def _icon_rects(self):
         col_w = (W - 2 * SIDE) / COLS
@@ -99,21 +100,31 @@ class Launcher:
             return
 
     # --- drawing ---
+    def _home_layer(self):
+        """Wallpaper, icons and labels as one opaque picture (blending them
+        every frame is too slow on the Pi)."""
+        if self._layer is None:
+            layer = wallpaper().copy()
+            label_font = font(theme.CAPTION + 1, "medium")   # 14px: "Update System" must fit one column
+            for app, rect in self._icon_rects():
+                layer.blit(app_icon(app["glyph"], ICON, app["top"], app["bottom"]), rect)
+                label = fit_text(label_font, app["label"], int((W - 2 * SIDE) / COLS) - 2)
+                text(layer, label, label_font, LABEL, (rect.centerx, rect.bottom + 10), "midtop")
+            aa_circle(layer, (W // 2, H - 96), 4, (255, 255, 255, 200))
+            self._layer = layer
+        return self._layer
+
     def draw(self):
         s = self.screen
-        s.blit(wallpaper(), (0, 0))
+        s.blit(self._home_layer(), (0, 0))
         self._draw_status_bar()
         pressed = self.gesture.pressed
         for app, rect in self._icon_rects():
-            icon = app_icon(app["glyph"], ICON, app["top"], app["bottom"])
             if hit(rect, pressed) and not self.alert:
-                icon = icon.copy()
-                icon.fill((170, 170, 170, 255), special_flags=pygame.BLEND_RGBA_MULT)
-            s.blit(icon, rect)
-            label_font = font(theme.CAPTION + 1, "medium")   # 14px: "Update System" must fit one column
-            label = fit_text(label_font, app["label"], int((W - 2 * SIDE) / COLS) - 2)
-            text(s, label, label_font, LABEL, (rect.centerx, rect.bottom + 10), "midtop")
-        aa_circle(s, (W // 2, H - 96), 4, (255, 255, 255, 200))
+                dimmed = app_icon(app["glyph"], ICON, app["top"], app["bottom"]).copy()
+                dimmed.fill((170, 170, 170, 255), special_flags=pygame.BLEND_RGBA_MULT)
+                s.blit(wallpaper(), rect, rect)
+                s.blit(dimmed, rect)
         if self.alert:
             draw_alert(s, self.alert[0], self.alert[1], MAINTENANCE_BUTTONS, pressed)
 

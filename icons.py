@@ -184,9 +184,49 @@ def glyph(name, size, color, level=3):
     _GLYPHS[name](big, size * SS / 100.0, color, level)
     return pygame.transform.smoothscale(big, (size, size))
 
+# Per-pixel alpha blending is painfully slow on the Pi 3 (a card-sized blend
+# takes ~45 ms, an opaque copy under 1 ms). So wherever something smooth
+# sits on a plain background, it's blended onto that colour once, cached,
+# and from then on copied with a colour key.
+
+def solid_background(surface, rect):
+    """The single colour behind `rect`, or None if it isn't plain (or the
+    surface itself is transparent)."""
+    if surface.get_flags() & pygame.SRCALPHA:
+        return None
+    r = pygame.Rect(rect).clip(surface.get_clip())
+    if r.w <= 0 or r.h <= 0:
+        return None
+    xs, ys = (r.left, r.centerx, r.right - 1), (r.top, r.centery, r.bottom - 1)
+    color = surface.get_at((xs[0], ys[0]))
+    for x in xs:
+        for y in ys:
+            if (x, y) != (r.centerx, r.centery) and surface.get_at((x, y)) != color:
+                return None
+    return (color[0], color[1], color[2])
+
+def keyed(opaque, background):
+    """`opaque` (already drawn over `background`) as a fast colour-keyed surface."""
+    out = opaque.convert() if pygame.display.get_surface() else opaque.copy()
+    out.set_colorkey(background, pygame.RLEACCEL)
+    return out
+
+@functools.lru_cache(maxsize=512)
+def _flat_glyph(name, size, color, level, background):
+    base = pygame.Surface((size, size), 0, 32)
+    base.fill(background)
+    base.blit(glyph(name, size, color, level), (0, 0))
+    return keyed(base, background)
+
 def draw_glyph(surface, name, center, size, color, level=3):
-    g = glyph(name, size, tuple(color), level)
-    surface.blit(g, g.get_rect(center=(int(center[0]), int(center[1]))))
+    color = tuple(color)
+    rect = pygame.Rect(0, 0, size, size)
+    rect.center = (int(center[0]), int(center[1]))
+    background = solid_background(surface, rect)
+    if background is None:
+        surface.blit(glyph(name, size, color, level), rect)
+    else:
+        surface.blit(_flat_glyph(name, size, color, level, background), rect)
 
 
 @functools.lru_cache(maxsize=64)

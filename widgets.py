@@ -6,6 +6,7 @@
 # toolbar_rects, alert_layout, ...) so draw and hit-test code can't drift
 # apart.
 
+import functools
 import math
 import re
 import time
@@ -17,7 +18,7 @@ import theme
 from theme import (BG, CELL, CELL_PRESSED, FILL, SEPARATOR, BAR, LABEL, LABEL2, LABEL3,
                    BLUE, GREEN, RED, ORANGE, YELLOW, MARGIN, NAV_H, LARGE_TITLE_H,
                    TOOLBAR_H, CARD_RADIUS, TAP_SLOP, font)
-from icons import SS, draw_glyph
+from icons import SS, draw_glyph, keyed, solid_background
 
 W, H = config.SCREEN_SIZE
 
@@ -48,7 +49,20 @@ def aa_rrect(surface, rect, color, radius, outline=0):
     if rect.w <= 0 or rect.h <= 0:
         return
     color = _rgba(color)
-    r = max(0, min(radius, rect.w // 2, rect.h // 2))
+    r = int(max(0, min(radius, rect.w // 2, rect.h // 2)))
+    if color[3] == 255 and not outline:
+        # solid: fill the body directly and blend only the four rounded corners
+        x, y, w, h = rect
+        if r == 0:
+            surface.fill(color[:3], rect)
+            return
+        for part in ((x + r, y, w - 2 * r, h), (x, y + r, r, h - 2 * r), (x + w - r, y + r, r, h - 2 * r)):
+            if part[2] > 0 and part[3] > 0:
+                surface.fill(color[:3], part)
+        whole = _cached(("corner", r, color), lambda: _rrect_surface(2 * r, 2 * r, r, color, 0))
+        for dx, dy, cx, cy in ((0, 0, 0, 0), (w - r, 0, r, 0), (0, h - r, 0, r), (w - r, h - r, r, r)):
+            surface.blit(whole, (x + dx, y + dy), (cx, cy, r, r))
+        return
     surface.blit(_cached(("rr", rect.w, rect.h, r, color, outline),
                          lambda: _rrect_surface(rect.w, rect.h, r, color, outline)), rect.topleft)
 
@@ -63,11 +77,24 @@ def text(surface, string, fnt, color, pos, anchor="topleft"):
     # driver; a Cyrillic look-alike keeps the substitution from firing.
     if "x" in string:
         string = _DIGIT_X.sub("\u0445", string)
-    surf = fnt.render(string, True, color)
+    color = tuple(color)
+    surf = _rendered(fnt, string, color, None)
     rect = surf.get_rect(**{anchor: (int(pos[0]), int(pos[1]))})
-    surface.blit(surf, rect)
+    background = solid_background(surface, rect) if len(color) == 3 else None
+    surface.blit(surf if background is None else _rendered(fnt, string, color, background), rect)
     return rect
 
+@functools.lru_cache(maxsize=1500)
+def _rendered(fnt, string, color, background):
+    if background is None:
+        return fnt.render(string, True, color)
+    return keyed(fnt.render(string, True, color, background), background)
+
+@functools.lru_cache(maxsize=4000)
+def text_width(fnt, string):
+    return fnt.size(string)[0]
+
+@functools.lru_cache(maxsize=2000)
 def fit_text(fnt, string, max_width):
     """Truncates with an ellipsis so the text fits in max_width pixels."""
     if fnt.size(string)[0] <= max_width:
@@ -77,6 +104,10 @@ def fit_text(fnt, string, max_width):
     return string + "…"
 
 def wrap_text(fnt, string, max_width):
+    return list(_wrapped(fnt, string, max_width))
+
+@functools.lru_cache(maxsize=500)
+def _wrapped(fnt, string, max_width):
     lines, line = [], ""
     for word in string.split():
         trial = f"{line} {word}".strip()
@@ -358,7 +389,7 @@ def draw_toast(surface, message, center_y, color=LABEL):
     w = min(W - 2 * MARGIN, f.size(message)[0] + 36)
     rect = pygame.Rect(0, 0, w, 38)
     rect.center = (W // 2, center_y)
-    aa_rrect(surface, rect, (58, 58, 60, 245), 19)
+    aa_rrect(surface, rect, (58, 58, 60), 19)
     text(surface, fit_text(f, message, w - 24), f, color, rect.center, "center")
 
 def draw_card(surface, rect, color=CELL, radius=CARD_RADIUS):
@@ -452,13 +483,9 @@ def alert_hit(title, message, buttons, x, y):
     return None
 
 def draw_dim(surface, alpha):
-    dim = _cached(("dim", alpha), lambda: _make_dim(alpha))
-    surface.blit(dim, (0, 0))
-
-def _make_dim(alpha):
-    s = pygame.Surface((W, H), pygame.SRCALPHA)
-    s.fill((0, 0, 0, alpha))
-    return s
+    """Darkens the whole screen (multiplying is far cheaper than blending a black sheet)."""
+    k = 255 - alpha
+    surface.fill((k, k, k), special_flags=pygame.BLEND_RGB_MULT)
 
 def draw_alert(surface, title, message, buttons, pressed=None):
     """buttons: [(label, style)], style default/bold/destructive."""
@@ -488,7 +515,7 @@ def draw_hud(surface, message):
     """Centered rounded spinner panel for work in progress."""
     draw_dim(surface, 100)
     card = pygame.Rect((W - 250) // 2, (H - 180) // 2 - 30, 250, 180)
-    aa_rrect(surface, card, (44, 44, 46, 245), 18)
+    aa_rrect(surface, card, (44, 44, 46), 18)
     draw_spinner(surface, (card.centerx, card.y + 62), 24, LABEL, (44, 44, 46))
     lines = wrap_text(font(theme.FOOTNOTE + 1), message, card.w - 28)[:2]
     for i, line in enumerate(lines):

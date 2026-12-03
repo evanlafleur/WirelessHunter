@@ -168,10 +168,13 @@ class ChannelApp:
         return LOCAL_PLOT.x + (channel_pos + 1) / (len(channels.CHANNELS["5G"]) + 1) * LOCAL_PLOT.w
 
     def _draw_chart(self, s, band, in_band):
-        aa_rrect(s, CARD, CELL, CARD_RADIUS)
         key = (band, tuple(sorted((n["bssid"], n["channel"], n["rssi"], n["ssid"]) for n in in_band)))
         if self._chart_key != key:                  # redrawn only when the data changes, not every frame
-            self._chart = self._render_chart(band, in_band)
+            base = pygame.Surface(CARD.size, 0, 32)       # opaque, so showing it each frame is cheap
+            base.fill(BG)
+            aa_rrect(base, base.get_rect(), CELL, CARD_RADIUS)
+            base.blit(self._render_chart(band, in_band), (0, 0))
+            self._chart = base
             self._chart_key = key
         s.blit(self._chart, CARD.topleft)
 

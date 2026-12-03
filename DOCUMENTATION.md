@@ -1,6 +1,6 @@
 # WiFi Hunter — Complete Documentation
 
-Describes version **1.8.1**. For a shorter overview see `README.md`.
+Describes version **1.8.2**. For a shorter overview see `README.md`.
 
 ## Contents
 
@@ -41,15 +41,17 @@ lists, and it doesn't inject or deauthenticate anything.
 
 | Part | Used for | Notes |
 |---|---|---|
-| Raspberry Pi 3B+ | Computer | Raspberry Pi OS Lite, Bookworm, 32-bit |
+| Raspberry Pi 3 Model B | Computer | Raspberry Pi OS Lite, Bookworm, 32-bit |
 | Alfa AWUS036ACH USB adapter | Wi-Fi scanning (2.4 and 5 GHz) | Usually `wlan1`. Chipset varies by unit; check with `lsusb` |
 | Hosyond 7" DSI capacitive touchscreen | Display and all input | 800x480 panel, used in portrait (480x800) |
 | Onboard Wi-Fi (`wlan0`) | Internet, for updates | Separate radio from the scanning antenna |
 | Onboard Bluetooth | Bluetooth app | Short range, roughly 10 m |
 | 3-pin buzzer module (YL-44), optional | Buzzer app | Passive type on the current unit |
 
-Use a good power supply (5 V, at least 2.5 A; 3 A is better): the Pi,
-screen and USB adapter together draw a fair amount.
+Use a good power supply (5.1 V, at least 2.5 A; 3 A is better) and a short,
+thick cable: the Pi, screen and USB adapter together draw a lot. Check with
+`vcgencmd get_throttled`: anything but `throttled=0x0` means the Pi has been
+under-powered, and while it is, it runs at half speed.
 
 ### Buzzer wiring
 
@@ -395,7 +397,9 @@ owner so you can edit them.
 - **Manufacturer lookup.** The first bytes of the MAC address are matched
   against `manuf.raw`. Nameless router twins borrow their sibling's result.
 - **Drawing.** Screens are drawn in portrait and rotated onto the panel.
-  Touch positions are rotated back.
+  Touch positions are rotated back. Alpha blending is very slow on this Pi,
+  so text, icons and cards are flattened onto their background and cached,
+  and an unchanged picture isn't pushed to the panel again.
 - **System commands** (`nmcli`, `iw`, `ip`, `git`, `pinctrl`) are run as
   argument lists, not through a shell, so typed text can't inject commands.
 
@@ -456,6 +460,7 @@ doesn't end up with local changes.
 
 | Symptom | Check |
 |---|---|
+| Sluggish, laggy | `vcgencmd get_throttled` should print `throttled=0x0`; if not, fix the power supply or cable |
 | No networks | `iw dev wlan1 info` should say `type monitor`. Read the status line on the empty list. See 3.8 |
 | "wlan1 not found" | `lsusb`, `iw dev`, driver (3.3); pick another antenna in Settings |
 | App not starting | `journalctl -u wifi-hunter -n 40 --no-pager` |
